@@ -1,0 +1,22 @@
+{
+  "expo": {
+    "name": "recipeGetter",
+    "slug": "recipe-getter",
+    "version": "0.1.0",
+    "scheme": "recipegetter",
+    "platforms": [
+      "ios",
+      "android"
+    ],
+    "userInterfaceStyle": "light",
+    "plugins": [
+      "expo-router",
+      "expo-sqlite",
+      "expo-asset",
+      "expo-font"
+    ],
+    "experiments": {
+      "typedRoutes": true
+    }
+  }
+}

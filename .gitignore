@@ -1,0 +1,26 @@
+# Dependencies and generated Expo files
+node_modules/
+.expo/
+expo-env.d.ts
+dist/
+web-build/
+ios/
+android/
+
+# Local settings and credentials
+.env
+.env.*
+!.env.example
+*.jks
+*.p8
+*.p12
+*.key
+*.mobileprovision
+credentials.json
+
+# Test, tooling and OS output
+coverage/
+*.tsbuildinfo
+.eslintcache
+npm-debug.log*
+.DS_Store
