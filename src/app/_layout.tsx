@@ -1,8 +1,10 @@
 import { Tabs, type TabsScreenOptions } from 'expo-router/js-tabs';
+import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
 import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { Platform } from 'react-native';
 
+import { databaseName, initializeDatabase } from '@/database/migrations';
 import { colors, typography } from '@/theme/tokens';
 
 function tabOptions(title: string, symbol: SymbolViewProps['name']): TabsScreenOptions {
@@ -16,7 +18,7 @@ function tabOptions(title: string, symbol: SymbolViewProps['name']): TabsScreenO
 
 export default function RootLayout() {
   return (
-    <>
+    <SQLiteProvider databaseName={databaseName} onInit={initializeDatabase}>
       <StatusBar style="dark" />
       <Tabs
         screenOptions={{
@@ -37,6 +39,6 @@ export default function RootLayout() {
           options={tabOptions('Recipes', { ios: 'book', android: 'menu_book' })}
         />
       </Tabs>
-    </>
+    </SQLiteProvider>
   );
 }

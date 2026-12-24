@@ -1,7 +1,12 @@
-import { expect, test } from '@jest/globals';
+import { expect, jest, test } from '@jest/globals';
 import { fireEvent } from '@testing-library/react-native';
 import { renderRouter, screen } from 'expo-router/testing-library';
 import { Platform } from 'react-native';
+
+// Native SQLite is unavailable in the navigation renderer. Data tests use real SQLite.
+jest.mock('expo-sqlite', () => ({
+  SQLiteProvider: ({ children }: React.PropsWithChildren) => children,
+}));
 
 // Expo Router exposes tabs as buttons with their position in the label on iOS.
 const tabRole = Platform.OS === 'ios' ? 'button' : 'tab';
