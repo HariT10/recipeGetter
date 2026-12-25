@@ -89,7 +89,7 @@ function InventoryForm({ item, stock, items }: { item?: Stock; stock: Stock[]; i
         <View style={page.card}>
           <View style={page.group}>
             <Text style={page.label}>Quantity (optional)</Text>
-            <Field label="Quantity" placeholder="e.g. 1.5" keyboardType="decimal-pad"
+            <Field label="Quantity" placeholder="e.g. 1.5" keyboardType="default"
               value={draft.amount} error={submitted ? errors.amount : undefined} editable={!saving}
               onFocus={revealInput} onChangeText={(amount) => change({ amount })} />
             <Text style={page.note}>Leave blank if you’re unsure how much you have.</Text>

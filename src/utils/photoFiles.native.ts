@@ -1,8 +1,10 @@
 import { Directory, File, Paths } from 'expo-file-system';
 
 function ownedFile(key: string) {
-  if (!/^[A-F0-9]{32}$/.test(key)) throw new Error('Invalid photo key.');
-  return new File(new Directory(Paths.document, 'recipe-photos'), key + '.jpg');
+  const match = /^(?:([0-9a-f-]{36})\/)?([A-F0-9]{32})$/.exec(key);
+  if (!match) throw new Error('Invalid photo key.');
+  const directory = new Directory(Paths.document, 'recipe-photos');
+  return new File(match[1] ? new Directory(directory, match[1]) : directory, match[2] + '.jpg');
 }
 
 export const photoFiles = {

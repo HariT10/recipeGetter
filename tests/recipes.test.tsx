@@ -327,3 +327,21 @@ test('editing a photo keeps the saved copy until the user saves replacement or r
   expect(await readPhoto(mockDb, id)).toBeNull();
   expect(pick).toHaveBeenCalledTimes(3);
 });
+
+test('paste preview corrects errors and appends to the existing recipe', async () => {
+  const id = await seed('Lemon rice');
+  await open();
+  await press(/Lemon rice, Base/);
+  await press('Edit');
+  await press('Paste Ingredients');
+  await enter('Ingredient list', '1 cup rice\n1/0 tsp turmeric');
+  expect(await screen.findByText(/rice is already included/)).toBeTruthy();
+  expect((await button('Save Recipe')).props.accessibilityState.disabled).toBe(true);
+  await enter('Ingredient list', '½ tsp turmeric\nSalt to taste\nWater as needed');
+  await press('Add to recipe');
+  await press('Save Recipe');
+  await button('Edit');
+  expect((await recipes.get(mockDb, id))?.ingredients).toHaveLength(4);
+  expect(screen.getByText('To taste')).toBeTruthy();
+  expect(screen.getByText('As needed')).toBeTruthy();
+});

@@ -75,7 +75,7 @@ export default function RecipeDetails() {
               {initial.lines.map((line, index) => (
                 <View key={line.key} style={[page.row, index > 0 && styles.separated]}>
                   <Text style={styles.ingredient}>{line.name}</Text>
-                  <Text style={styles.amount}>{line.amount} {line.unit}</Text>
+                  <Text style={styles.amount}>{line.amount ? line.amount + ' ' : ''}{line.unit}</Text>
                 </View>
               ))}
             </View>

@@ -12,11 +12,10 @@ export interface Ingredient {
   name: string;
 }
 
-export interface RecipeIngredient {
-  ingredientId: number;
-  quantity: number;
-  unit: Unit;
-}
+export const flexibleAmounts = ['As needed', 'To taste'] as const;
+export type FlexibleAmount = typeof flexibleAmounts[number];
+export type RecipeAmount = { quantity: number; unit: Unit } | { quantity: null; unit: FlexibleAmount };
+export type RecipeIngredient = RecipeAmount & { ingredientId: number };
 
 export interface RecipeInput {
   name: string;
@@ -36,7 +35,7 @@ export interface Recipe extends RecipeSummary {
   ingredients: RecipeIngredient[];
 }
 
-export type NamedIngredient = Omit<RecipeIngredient, 'ingredientId'> & { name: string };
+export type NamedIngredient = RecipeAmount & { name: string };
 
 export type NamedRecipeInput = Omit<RecipeInput, 'ingredients'> & {
   ingredients: readonly NamedIngredient[];

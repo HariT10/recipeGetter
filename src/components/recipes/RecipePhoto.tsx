@@ -20,7 +20,7 @@ function Picture({ uri, large, category }: { uri?: string | null; large?: boolea
     return <Image source={{ uri }} accessibilityLabel="Recipe photo" onError={() => setBroken(uri)}
       style={large ? styles.large : styles.thumb} resizeMode={large ? 'contain' : 'cover'} />;
   }
-  const icon = category === 'Base' ? 'rice' : category === 'Meat Dish' ? 'fish'
+  const icon = category === 'Base' ? 'rice' : category === 'Meat Dish' ? 'room-service-outline'
     : category === 'Veggie Dish' ? 'carrot' : category === 'Accompaniments' ? 'bowl-mix' : 'silverware';
   return (
     <View style={[styles.thumb, styles.placeholder, { backgroundColor: categoryColor(category) }]}>

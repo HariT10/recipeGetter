@@ -3,6 +3,7 @@ import { defaultStapleNames } from '@/domain/kitchen';
 import type { PantryStaple } from '@/domain/models';
 
 import { resolveIngredientInTransaction } from './ingredients';
+import { editRow, trackInsert } from './syncRows';
 
 type StapleRow = { ingredient_id: number; enabled: number };
 
@@ -15,11 +16,12 @@ async function insertStaple(db: Database, item: PantryStaple) {
     'INSERT INTO pantry_staples (ingredient_id, enabled) VALUES (?, ?)',
     item.ingredientId, Number(item.enabled),
   );
+  await trackInsert(db, 'staple', item.ingredientId);
 }
 
 export const pantryStaples = {
   create(db: Database, item: PantryStaple) {
-    return withConnection(db, () => insertStaple(db, item));
+    return transaction(db, () => insertStaple(db, item));
   },
 
   addByName(db: Database, name: string) {
@@ -49,17 +51,17 @@ export const pantryStaples = {
   },
 
   update(db: Database, item: PantryStaple) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'staple', item.ingredientId, async () => {
       const result = await db.runAsync(
         'UPDATE pantry_staples SET enabled = ? WHERE ingredient_id = ?',
         Number(item.enabled), item.ingredientId,
       );
       return result.changes === 1;
-    });
+    }));
   },
 
   remove(db: Database, ingredientId: number) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'staple', ingredientId, async () => {
       const placeholders = defaultStapleNames.map(() => '?').join(', ');
       const result = await db.runAsync(
         `DELETE FROM pantry_staples WHERE ingredient_id = ?
@@ -67,6 +69,6 @@ export const pantryStaples = {
         ingredientId, ...defaultStapleNames,
       );
       return result.changes === 1;
-    });
+    }));
   },
 };

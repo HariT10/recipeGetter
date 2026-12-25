@@ -17,6 +17,7 @@ function Cards({ items, data, title, actions, personalized }: {
     <View style={page.group}>
       <View style={page.wrap}>
         <Text accessibilityRole="header" style={page.title}>{title}</Text>
+        {title !== 'Your surprise' && <Text style={page.note}>{items.length} found</Text>}
         {personalized && <Text style={page.note}>Personalized</Text>}
       </View>
       {items.slice(0, count).map((item) => (

@@ -13,6 +13,7 @@ import { pantryStaples } from '@/repositories/pantryStaples';
 import { favourites, feedback } from '@/repositories/preferences';
 import { recipes } from '@/repositories/recipes';
 
+import { legacyEvent, legacyRecipe } from './legacyKitchen';
 import { NodeDatabase } from './nodeDatabase';
 
 let db: NodeDatabase;
@@ -35,8 +36,10 @@ test('initializes all application tables, foreign keys, default categories and e
     "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   );
   expect(tables.map((row) => row.name)).toEqual([
-    'categories', 'cooking_deductions', 'cooking_event_recipes', 'cooking_events', 'favourite_recipes', 'feedback_recipes',
+    'categories', 'cooking_deductions', 'cooking_event_recipes', 'cooking_events', 'cooking_requests',
+    'favourite_recipes', 'feedback_recipes',
     'ingredients', 'inventory', 'pantry_staples', 'recipe_ingredients', 'recipe_photos', 'recipes', 'recommendation_feedback',
+    'sync_conflicts', 'sync_entity_state', 'sync_outbox', 'sync_outbox_keys', 'sync_photo_transfers', 'sync_profile',
   ]);
   const defaults = await categories.list(db);
   expect(defaults.map((item) => item.name)).toEqual(['Base', 'Meat Dish', 'Veggie Dish']);
@@ -71,12 +74,10 @@ test('repeated initialization preserves disabled and removed defaults and custom
 test('upgrades version 1 without replacing an existing spice, stock or recipe', async () => {
   await migrations[0](db);
   await db.execAsync('PRAGMA user_version = 1');
-  const ingredientId = await ingredients.create(db, 'Salt');
+  const ingredientId = (await db.runAsync("INSERT INTO ingredients(name) VALUES ('salt')")).lastInsertRowId;
   const stock = { ingredientId, quantity: 20, unit: 'g' } as const;
-  await inventory.create(db, stock);
-  const id = await recipes.create(db, {
-    name: 'Seasoning', categoryId: (await categories.list(db))[0].id, ingredients: [stock],
-  });
+  await db.runAsync('INSERT INTO inventory VALUES (?, ?, ?)', ingredientId, stock.quantity, stock.unit);
+  const id = await legacyRecipe(db, 'Seasoning', 'salt', 20);
   const before = await recipes.get(db, id);
   await initializeDatabase(db);
   expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: migrations.length });
@@ -99,22 +100,23 @@ async function versionThreeKitchen() {
   await db.execAsync('PRAGMA foreign_keys = ON');
   for (const migrate of migrations.slice(0, 3)) await migrate(db);
   await db.execAsync('PRAGMA user_version = 3');
-  const rice = await inventory.saveByName(db, { name: 'Rice', quantity: 1.25, unit: 'kg' });
-  await inventory.saveByName(db, { name: 'Water', quantity: null, unit: null });
-  await inventory.saveByName(db, { name: 'Salt', quantity: 0, unit: null });
-  const recipe = await recipes.create(db, {
-    name: 'Steamed rice', categoryId: 1, instructions: 'Steam until tender.',
-    ingredients: [{ ingredientId: rice, quantity: 125.5, unit: 'g' }],
-  });
+  const rice = (await db.runAsync("INSERT INTO ingredients(name) VALUES ('rice')")).lastInsertRowId;
+  await db.execAsync(`
+    INSERT INTO ingredients(name) VALUES ('water');
+    INSERT INTO inventory SELECT id, 1.25, 'kg' FROM ingredients WHERE name = 'rice';
+    INSERT INTO inventory SELECT id, NULL, NULL FROM ingredients WHERE name = 'water';
+    INSERT INTO inventory SELECT id, 0, NULL FROM ingredients WHERE name = 'salt';
+  `);
+  const recipe = await legacyRecipe(db, 'Steamed rice', 'rice', 125.5);
   return { rice, recipe };
 }
 
 test('version 4 widens both unit constraints while preserving the kitchen, links and history', async () => {
   const { rice, recipe } = await versionThreeKitchen();
-  const target = { kind: 'dish', recipeIds: [recipe] } as const;
-  await cookingHistory.record(db, { ...target, source: 'recipe', surprise: false, categoryFiltered: false });
-  await favourites.set(db, recipe, true);
-  await feedback.set(db, target, 'like');
+  await legacyEvent(db, recipe, 100);
+  await db.runAsync('INSERT INTO favourite_recipes VALUES (?, 101)', recipe);
+  await db.runAsync("INSERT INTO recommendation_feedback VALUES (?, 'like', 102)", 'dish:' + recipe);
+  await db.runAsync('INSERT INTO feedback_recipes VALUES (?, ?)', 'dish:' + recipe, recipe);
   const read = () => Promise.all([
     recipes.get(db, recipe), ingredients.list(db), inventory.list(db), pantryStaples.list(db),
     cookingHistory.list(db), favourites.list(db), feedback.list(db),
@@ -153,7 +155,7 @@ test('version 5 retains existing events and allows deduction and undo on previou
   const input = {
     kind: 'dish', source: 'recipe', recipeIds: [recipe], surprise: false, categoryFiltered: false,
   } as const;
-  await cookingHistory.record(db, input, 100);
+  await legacyEvent(db, recipe, 100);
   const history = await cookingHistory.list(db);
   const stock = await inventory.list(db);
   await initializeDatabase(db);

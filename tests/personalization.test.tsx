@@ -132,7 +132,7 @@ test('a surprise meal records both dishes once and keeps its feedback separate f
   await open();
   await select('Quick Select');
   await press('rice');
-  await select('Complete Meals');
+  await select('Meals');
   await press('Meat Dish');
   await press('Surprise Me');
   await press('Dislike Pilaf + Salad');
@@ -161,7 +161,7 @@ test('a surprise meal records both dishes once and keeps its feedback separate f
     { kind: 'dish', source: 'quick', surprise: true, dishes: [{ recipeId: a }] }, { kind: 'meal' },
   ]);
   await press('Back');
-  await select('Individual Dishes');
+  await select('Dishes');
   await press('Find Recipes');
   await press('Dislike Pilaf');
   await button('Remove dislike for Pilaf');
@@ -169,7 +169,7 @@ test('a surprise meal records both dishes once and keeps its feedback separate f
   expect(data.mealFeedback).toMatchObject([{ recipeIds: [a, b], rating: 'like' }]);
   expect(data.recipes.map((row) => row.rating)).toEqual(['dislike', null]);
   expect(await inventory.list(mockDb)).toEqual(stock);
-  await select('Complete Meals');
+  await select('Meals');
   await press('Find Meals');
   await press('Remove like for Pilaf + Salad');
   await button('Like Pilaf + Salad');
@@ -278,7 +278,7 @@ test('a complete meal refreshes Surprise Me and still offers Undo after the only
   await save('Side', 3);
   const rice = await inventory.saveByName(mockDb, { name: 'rice', quantity: 200, unit: 'g' });
   await open();
-  await select('Complete Meals');
+  await select('Meals');
   await press('Meat Dish');
   await press('Surprise Me');
   await press('I Cooked This');

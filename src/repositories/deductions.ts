@@ -1,12 +1,16 @@
+import { uuid } from 'expo';
+
 import { type Database, withConnection } from '@/database/connection';
 import { type CookingLine, reviewDeductions, type UsageEdits } from '@/domain/deductions';
 import type { Unit } from '@/domain/models';
 import { type CookingInput, validateTarget } from '@/domain/personalization';
+import { parseDecimal, quantityText } from '@/domain/validation';
 
 export class CookingConflict extends Error {}
 
 export interface CookingPreview {
   requestId: string;
+  profileId: string;
   lines: CookingLine[];
 }
 
@@ -32,10 +36,10 @@ function readLines(db: Database, ids: readonly number[]) {
 export function previewCooking(db: Database, input: CookingInput): Promise<CookingPreview> {
   return withConnection(db, async () => {
     validateTarget(input);
-    const request = await db.getFirstAsync<{ id: string }>('SELECT hex(randomblob(16)) AS id');
-    if (!request) throw new Error('Could not prepare cooking.');
+    const profile = await db.getFirstAsync<{ id: string }>('SELECT id FROM sync_profile');
+    if (!profile) throw new Error('Could not prepare cooking.');
     const lines = input.source === 'quick' ? [] : await readLines(db, input.recipeIds);
-    return { requestId: request.id, lines };
+    return { requestId: uuid.v4(), profileId: profile.id, lines };
   });
 }
 
@@ -57,11 +61,15 @@ export async function deductInTransaction(
       row.remaining, row.ingredientId, row.available, row.stockUnit,
     );
     if (result.changes !== 1) throw new CookingConflict('Stock changed. Review the latest amounts.');
+    // Keep exact decimal totals. Only user-entered fractions need conversion.
+    const used = /[\/¼½¾]/.test(row.used) ? quantityText(parseDecimal(row.used)!) : row.used.trim().replace(',', '.');
     const saved = await db.runAsync(
       `INSERT INTO cooking_deductions
-         (event_id, ingredient_id, used_amount, used_unit, stock_unit, quantity_before, quantity_after, stock_revision)
-       SELECT ?, ingredient_id, ?, ?, unit, ?, quantity, revision FROM inventory WHERE ingredient_id = ?`,
-      eventId, row.used.trim().replace(',', '.'), row.unit, row.available, row.ingredientId,
+         (event_id, ingredient_id, used_amount, used_unit, stock_unit, quantity_before, quantity_after,
+          stock_revision, ingredient_sync_id)
+       SELECT ?, s.ingredient_id, ?, ?, s.unit, ?, s.quantity, s.revision, i.sync_id
+       FROM inventory s JOIN ingredients i ON i.id = s.ingredient_id WHERE s.ingredient_id = ?`,
+      eventId, used, row.unit, row.available, row.ingredientId,
     );
     if (saved.changes !== 1) throw new Error('Could not save the deduction.');
   }

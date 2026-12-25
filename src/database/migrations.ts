@@ -2,6 +2,8 @@ import { transaction, type Database } from './connection';
 import { addCookingUnits } from './cookingUnitsMigration';
 import { addDeductions } from './deductionMigration';
 import { addPersonalization } from './personalizationMigration';
+import { addSynchronization } from './syncMigration';
+import { type Account, type Profile, requireProfile, validateAccount } from './syncProfile';
 
 export const databaseName = 'recipe-getter.db';
 
@@ -79,10 +81,51 @@ async function addRecipePhotos(db: Database) {
   `);
 }
 
-// Append new versions. Never reorder or rerun previously applied migrations.
-export const migrations = [createKitchen, addPantryStaples, addPersonalization, addCookingUnits, addDeductions, addRecipePhotos] as const;
+async function addFlexibleAmounts(db: Database) {
+  await db.execAsync(`
+    CREATE TABLE recipe_ingredients_v7 (
+      recipe_id INTEGER NOT NULL REFERENCES recipes(id) ON UPDATE CASCADE ON DELETE CASCADE,
+      ingredient_id INTEGER NOT NULL REFERENCES ingredients(id) ON UPDATE CASCADE ON DELETE RESTRICT,
+      quantity REAL,
+      unit TEXT NOT NULL,
+      CHECK ((quantity IS NULL AND unit IN ('As needed', 'To taste')) OR
+             (quantity IS NOT NULL AND quantity > 0 AND quantity <= 1.7976931348623157e308
+              AND unit IN ('g','kg','ml','L','count','cup','tbsp','tsp','pinch'))),
+      PRIMARY KEY (recipe_id, ingredient_id)
+    ) STRICT, WITHOUT ROWID;
+    INSERT INTO recipe_ingredients_v7 SELECT recipe_id, ingredient_id, quantity, unit FROM recipe_ingredients;
+    DROP TABLE recipe_ingredients;
+    ALTER TABLE recipe_ingredients_v7 RENAME TO recipe_ingredients;
+    CREATE INDEX recipes_by_ingredient ON recipe_ingredients(ingredient_id);
+  `);
+  if (await db.getFirstAsync('PRAGMA foreign_key_check')) throw new Error('Invalid recipe data.');
+}
 
-export async function initializeDatabase(db: Database): Promise<void> {
+// Append new versions. Never reorder or rerun previously applied migrations.
+export const migrations = [
+  createKitchen, addPantryStaples, addPersonalization, addCookingUnits, addDeductions,
+  addRecipePhotos, addFlexibleAmounts, addSynchronization,
+] as const;
+
+export function initializeDatabase(db: Database) {
+  return initializeProfile(db, { mode: 'guest' });
+}
+
+export async function initializeDemoDatabase(db: Database & { databasePath: string }) {
+  if (db.databasePath !== ':memory:') throw new Error('Samples require a temporary demo kitchen.');
+  await initializeProfile(db, { mode: 'demo' });
+}
+
+// An account starts in a separate file and must match its binding on every reopen.
+export async function initializeAccountDatabase(db: Database & { databasePath?: string }, account: Account) {
+  validateAccount(account);
+  if (db.databasePath?.split('/').pop() === databaseName || db.databasePath === ':memory:') {
+    throw new Error('A separate account database is required.');
+  }
+  await initializeProfile(db, { ...account, mode: 'account' });
+}
+
+async function initializeProfile(db: Database, profile: Profile): Promise<void> {
   // Foreign keys must be enabled on this connection before BEGIN.
   await db.execAsync('PRAGMA foreign_keys = ON');
   const state = await db.getFirstAsync<{ foreign_keys: number }>('PRAGMA foreign_keys');
@@ -95,10 +138,14 @@ export async function initializeDatabase(db: Database): Promise<void> {
     if (!version || version.user_version < 0 || version.user_version > migrations.length) {
       throw new Error('Unsupported database version. The database has been left unchanged.');
     }
+    if (profile.mode !== 'guest' && version.user_version > 0 && version.user_version < 8) {
+      throw new Error('An existing guest kitchen cannot be rebound.');
+    }
     for (let index = version.user_version; index < migrations.length; index++) {
-      await migrations[index](db);
+      await migrations[index](db, profile);
       // SQLite pragmas cannot bind values. The version comes only from the migration list.
       await db.execAsync(`PRAGMA user_version = ${index + 1}`);
     }
+    await requireProfile(db, profile);
   });
 }

@@ -1,6 +1,16 @@
-import { type Database, withConnection } from '@/database/connection';
+import { uuid } from 'expo';
+
+import { type Database, transaction, withConnection } from '@/database/connection';
 import type { Ingredient } from '@/domain/models';
 import { normalizeIngredientName } from '@/domain/validation';
+
+import { editRow, trackInsert } from './syncRows';
+
+async function insert(db: Database, normalized: string) {
+  const result = await db.runAsync('INSERT INTO ingredients (name, sync_id) VALUES (?, ?)', normalized, uuid.v4());
+  await trackInsert(db, 'ingredient', result.lastInsertRowId);
+  return result.lastInsertRowId;
+}
 
 // The caller holds the write transaction. Do not enqueue a nested repository call.
 export async function resolveIngredientInTransaction(db: Database, name: string) {
@@ -9,18 +19,12 @@ export async function resolveIngredientInTransaction(db: Database, name: string)
     'SELECT id FROM ingredients WHERE name = ?', normalized,
   );
   if (existing) return existing.id;
-  const result = await db.runAsync('INSERT INTO ingredients (name) VALUES (?)', normalized);
-  return result.lastInsertRowId;
+  return insert(db, normalized);
 }
 
 export const ingredients = {
   create(db: Database, name: string) {
-    return withConnection(db, async () => {
-      const result = await db.runAsync(
-        'INSERT INTO ingredients (name) VALUES (?)', normalizeIngredientName(name),
-      );
-      return result.lastInsertRowId;
-    });
+    return transaction(db, () => insert(db, normalizeIngredientName(name)));
   },
 
   get(db: Database, id: number) {
@@ -44,18 +48,18 @@ export const ingredients = {
   },
 
   rename(db: Database, id: number, name: string) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'ingredient', id, async () => {
       const result = await db.runAsync(
         'UPDATE ingredients SET name = ? WHERE id = ?', normalizeIngredientName(name), id,
       );
       return result.changes === 1;
-    });
+    }));
   },
 
   remove(db: Database, id: number) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'ingredient', id, async () => {
       const result = await db.runAsync('DELETE FROM ingredients WHERE id = ?', id);
       return result.changes === 1;
-    });
+    }));
   },
 };

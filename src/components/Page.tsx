@@ -12,7 +12,7 @@ export function Page({ children, title, cancel, action, fallback = '/recipes' }:
   title: string;
   cancel?: boolean;
   action?: ReactNode;
-  fallback?: '/recipes' | '/kitchen';
+  fallback?: '/' | '/recipes' | '/kitchen';
 }) {
   const router = useRouter();
   const back = () => router.canGoBack() ? router.back() : router.replace(fallback);
@@ -68,7 +68,7 @@ export const page = StyleSheet.create({
   group: { gap: spacing.small },
   wrap: { flexDirection: 'row', flexWrap: 'wrap', gap: spacing.small, alignItems: 'center' },
   row: { flexDirection: 'row', gap: spacing.small, alignItems: 'center', justifyContent: 'space-between' },
-  grow: { flex: 1 },
+  grow: { flex: 1, minWidth: 0 },
   footer: { gap: spacing.small, paddingHorizontal: spacing.page, paddingVertical: spacing.compact },
   divider: { borderTopWidth: 1, borderColor: colors.divider },
 });

@@ -4,7 +4,7 @@ import { Keyboard, Pressable, StyleSheet, Text, View } from 'react-native';
 import { Action, Choice, ErrorText, Field, Icon } from '@/components/Controls';
 import { IngredientNameField } from '@/components/IngredientNameField';
 import { page } from '@/components/Page';
-import { type Ingredient, units } from '@/domain/models';
+import { flexibleAmounts, type Ingredient, units } from '@/domain/models';
 import type { IngredientDraft, LineErrors } from '@/domain/recipeForm';
 import { colors, radius, sizes, spacing, typography } from '@/theme/tokens';
 
@@ -25,6 +25,7 @@ export function IngredientRow({
 }: IngredientRowProps) {
   const [choosing, setChoosing] = useState(false);
 
+  const flexible = line.unit === 'As needed' || line.unit === 'To taste';
   return (
     <View style={[page.card, styles.card]}>
       <View style={page.row}>
@@ -43,14 +44,14 @@ export function IngredientRow({
         onChange={(name) => onChange({ name })}
       />
       <View style={styles.amount}>
-        <View style={page.grow}>
+        {!flexible && <View style={page.grow}>
           <Field
-            label={`Ingredient ${number} quantity`} placeholder="Quantity"
-            keyboardType="decimal-pad" value={line.amount} error={errors?.amount}
+            label={`Ingredient ${number} quantity`} placeholder="e.g. 1/2"
+            keyboardType="default" value={line.amount} error={errors?.amount}
             editable={!disabled} onFocus={() => { setChoosing(false); onFocus(); }}
             onChangeText={(amount) => onChange({ amount })}
           />
-        </View>
+        </View>}
         <View style={[page.grow, page.group]}>
           <Pressable
             accessibilityLabel={`Ingredient ${number} unit`}
@@ -69,9 +70,9 @@ export function IngredientRow({
       </View>
       {choosing && (
         <View style={page.wrap}>
-          {units.map((unit) => (
+          {[...units, ...flexibleAmounts].map((unit) => (
             <Choice key={unit} label={unit} selected={unit === line.unit} disabled={disabled}
-              onPress={() => { onChange({ unit }); setChoosing(false); }} />
+              onPress={() => { onChange({ unit, amount: unit === 'As needed' || unit === 'To taste' ? '' : line.amount }); setChoosing(false); }} />
           ))}
         </View>
       )}

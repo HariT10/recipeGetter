@@ -1,6 +1,10 @@
-import { type Database, withConnection } from '@/database/connection';
+import { uuid } from 'expo';
+
+import { type Database, transaction, withConnection } from '@/database/connection';
 import type { Category } from '@/domain/models';
 import { cleanName } from '@/domain/validation';
+
+import { editRow, trackInsert } from './syncRows';
 
 type CategoryRow = { id: number; name: string; is_default: number };
 
@@ -10,8 +14,9 @@ function toCategory(row: CategoryRow): Category {
 
 export const categories = {
   create(db: Database, name: string) {
-    return withConnection(db, async () => {
-      const result = await db.runAsync('INSERT INTO categories (name) VALUES (?)', cleanName(name));
+    return transaction(db, async () => {
+      const result = await db.runAsync('INSERT INTO categories (name, sync_id) VALUES (?, ?)', cleanName(name), uuid.v4());
+      await trackInsert(db, 'category', result.lastInsertRowId);
       return result.lastInsertRowId;
     });
   },
@@ -35,18 +40,18 @@ export const categories = {
   },
 
   rename(db: Database, id: number, name: string) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'category', id, async () => {
       const result = await db.runAsync(
         'UPDATE categories SET name = ? WHERE id = ? AND is_default = 0', cleanName(name), id,
       );
       return result.changes === 1;
-    });
+    }));
   },
 
   remove(db: Database, id: number) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'category', id, async () => {
       const result = await db.runAsync('DELETE FROM categories WHERE id = ? AND is_default = 0', id);
       return result.changes === 1;
-    });
+    }));
   },
 };

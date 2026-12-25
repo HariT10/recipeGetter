@@ -3,6 +3,8 @@ import {
   type Favourite, type Feedback, type Rating, type RecommendationTarget, targetKey,
 } from '@/domain/personalization';
 
+import { editRow } from './syncRows';
+
 export const favourites = {
   list(db: Database) {
     return withConnection(db, () => db.getAllAsync<Favourite>(
@@ -11,7 +13,7 @@ export const favourites = {
   },
 
   set(db: Database, recipeId: number, enabled: boolean, now = Date.now()) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'favourite', recipeId, async () => {
       if (enabled) {
         await db.runAsync(
           'INSERT INTO favourite_recipes (recipe_id, created_at) VALUES (?, ?) ON CONFLICT(recipe_id) DO NOTHING',
@@ -20,7 +22,7 @@ export const favourites = {
       } else {
         await db.runAsync('DELETE FROM favourite_recipes WHERE recipe_id = ?', recipeId);
       }
-    });
+    }));
   },
 };
 
@@ -47,27 +49,29 @@ export const feedback = {
   },
 
   set(db: Database, target: RecommendationTarget, rating: Rating | null, now = Date.now()) {
-    return transaction(db, async () => {
+    return transaction(db, () => {
       const key = targetKey(target);
-      if (rating === null) {
-        await db.runAsync('DELETE FROM recommendation_feedback WHERE target_key = ?', key);
-        return;
-      }
-      const inserted = await db.runAsync(
-        `INSERT INTO recommendation_feedback (target_key, rating, updated_at)
-         VALUES (?, ?, ?) ON CONFLICT(target_key) DO NOTHING`,
-        key, rating, now,
-      );
-      if (!inserted.changes) {
-        await db.runAsync(
-          'UPDATE recommendation_feedback SET rating = ?, updated_at = ? WHERE target_key = ? AND rating <> ?',
-          rating, now, key, rating,
+      return editRow(db, 'feedback', key, async () => {
+        if (rating === null) {
+          await db.runAsync('DELETE FROM recommendation_feedback WHERE target_key = ?', key);
+          return;
+        }
+        const inserted = await db.runAsync(
+          `INSERT INTO recommendation_feedback (target_key, rating, updated_at)
+           VALUES (?, ?, ?) ON CONFLICT(target_key) DO NOTHING`,
+          key, rating, now,
         );
-        return;
-      }
-      for (const id of target.recipeIds) {
-        await db.runAsync('INSERT INTO feedback_recipes (target_key, recipe_id) VALUES (?, ?)', key, id);
-      }
+        if (!inserted.changes) {
+          await db.runAsync(
+            'UPDATE recommendation_feedback SET rating = ?, updated_at = ? WHERE target_key = ? AND rating <> ?',
+            rating, now, key, rating,
+          );
+          return;
+        }
+        for (const id of target.recipeIds) {
+          await db.runAsync('INSERT INTO feedback_recipes (target_key, recipe_id) VALUES (?, ?)', key, id);
+        }
+      });
     });
   },
 };

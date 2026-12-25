@@ -32,7 +32,7 @@ type ActionProps = {
 export function Action({
   label, accessibilityLabel = label, hint, onPress, icon, disabled, variant = 'primary', iconOnly,
 }: ActionProps) {
-  const color = variant === 'primary' ? colors.surface : variant === 'delete' ? colors.danger : colors.primary;
+  const color = variant === 'primary' ? colors.surface : variant === 'delete' ? (iconOnly ? colors.muted : colors.danger) : colors.primary;
   return (
     <Pressable
       accessibilityRole="button"

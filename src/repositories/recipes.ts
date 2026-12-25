@@ -1,3 +1,5 @@
+import { uuid } from 'expo';
+
 import { type Database, withConnection } from '@/database/connection';
 import type { Dish } from '@/domain/ingredientMatching';
 import type { NamedRecipeInput, Recipe, RecipeCard, RecipeIngredient, RecipeInput, RecipeSummary } from '@/domain/models';
@@ -16,7 +18,7 @@ async function insertLines(db: Database, recipeId: number, lines: RecipeWrite['i
     throw new Error('A recipe needs at least one ingredient.');
   }
   for (const line of lines) {
-    validateQuantity(line.quantity, 'recipe');
+    if (line.quantity !== null) validateQuantity(line.quantity, 'recipe');
     const ingredientId = 'ingredientId' in line
       ? line.ingredientId
       : await resolveIngredientInTransaction(db, line.name);
@@ -31,8 +33,8 @@ export const recipes = {
   create(db: Database, input: RecipeWrite, photo?: string | null) {
     return recipeWrite(db, undefined, photo, async () => {
       const result = await db.runAsync(
-        'INSERT INTO recipes (name, category_id, instructions) VALUES (?, ?, ?)',
-        cleanName(input.name), input.categoryId, input.instructions ?? null,
+        'INSERT INTO recipes (name, category_id, instructions, sync_id) VALUES (?, ?, ?, ?)',
+        cleanName(input.name), input.categoryId, input.instructions ?? null, uuid.v4(),
       );
       await insertLines(db, result.lastInsertRowId, input.ingredients);
       return result.lastInsertRowId;
@@ -79,13 +81,13 @@ export const recipes = {
          ORDER BY r.name COLLATE NOCASE, r.id, ri.ingredient_id`,
       );
       const dishes: Dish[] = [];
-      for (const { id, name, categoryId, ingredientId, quantity, unit } of rows) {
+      for (const { id, name, categoryId, ...line } of rows) {
         let dish = dishes[dishes.length - 1];
         if (dish?.id !== id) {
           dish = { id, name, categoryId, ingredients: [] };
           dishes.push(dish);
         }
-        dish.ingredients.push({ ingredientId, quantity, unit });
+        dish.ingredients.push(line);
       }
       return dishes;
     });

@@ -1,8 +1,9 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { FlatList, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { FlatList, Pressable, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CategoryStrip } from '@/components/CategoryStrip';
 import { Action, CategoryTag, Choice, Field, Icon } from '@/components/Controls';
 import { DemoControls } from '@/components/Demo';
 import { LoadState, page } from '@/components/Page';
@@ -53,11 +54,8 @@ export default function RecipesScreen() {
             ) : null}
           />
         </View>
-        <View>
-          <ScrollView
-            horizontal showsHorizontalScrollIndicator={false}
-            keyboardShouldPersistTaps="handled" contentContainerStyle={styles.filters}
-          >
+        <View style={styles.filters}>
+          <CategoryStrip>
             <Choice label="All" selected={categoryId === null && !favouritesOnly}
               onPress={() => { setSelected(null); setFavouritesOnly(false); }} />
             <Choice label="Favourites" selected={favouritesOnly} disabled={!hearts.data || hearts.failed}
@@ -65,7 +63,7 @@ export default function RecipesScreen() {
             {data?.groups.map(({ id, name }) => (
               <Choice key={id} label={name} selected={id === categoryId} onPress={() => setSelected(id)} />
             ))}
-          </ScrollView>
+          </CategoryStrip>
         </View>
         {hearts.failed && <Action label="Retry loading favourites" variant="text" onPress={hearts.retry} />}
         {!data || failed ? <LoadState failed={failed} retry={retry} /> : (
@@ -145,7 +143,7 @@ const styles = StyleSheet.create({
   links: { ...page.wrap, gap: spacing.medium },
   header: { paddingHorizontal: spacing.page, paddingTop: spacing.small, gap: spacing.small },
   filters: { paddingHorizontal: spacing.page, paddingVertical: spacing.compact, gap: spacing.small },
-  list: { flexGrow: 1, paddingHorizontal: spacing.page, gap: spacing.compact },
+  list: { flexGrow: 1, paddingBottom: spacing.small, paddingHorizontal: spacing.page, gap: spacing.compact },
   name: { ...typography.card, color: colors.ink },
   pressed: { opacity: 0.65 },
   centered: { textAlign: 'center' },

@@ -1,5 +1,5 @@
 import {
-  type Category, type Ingredient, type NamedIngredient, type NamedRecipeInput, type Recipe, type RecipeCard, type Unit, units,
+  type FlexibleAmount, type Category, type Ingredient, type NamedIngredient, type NamedRecipeInput, type Recipe, type RecipeCard, type Unit, units,
 } from './models';
 import { cleanName, normalizeIngredientName, normalizeSpacing, parseDecimal, quantityText } from './validation';
 
@@ -7,7 +7,7 @@ export interface IngredientDraft {
   key: number;
   name: string;
   amount: string;
-  unit: Unit | null;
+  unit: Unit | FlexibleAmount | null;
 }
 
 export interface RecipeDraft {
@@ -38,7 +38,7 @@ export function makeDraft(recipe: Recipe | null, ingredients: Ingredient[]): Rec
     lines: recipe ? recipe.ingredients.map((line, key) => ({
       key,
       name: names.get(line.ingredientId) ?? '',
-      amount: quantityText(line.quantity),
+      amount: line.quantity === null ? '' : quantityText(line.quantity),
       unit: line.unit,
     })) : [blankLine(0)],
   };
@@ -81,6 +81,12 @@ export function validateDraft(draft: RecipeDraft): { errors: FormErrors; input: 
     else if (seen.has(name)) issues.name = 'Already added. Combine the amounts in one row.';
     else seen.add(name);
 
+    if (line.unit === 'As needed' || line.unit === 'To taste') {
+      if (line.amount.trim()) issues.amount = 'Clear the amount or choose a measurement.';
+      if (Object.keys(issues).length) errors.lines[line.key] = issues;
+      else ingredients.push({ name: normalizeIngredientName(line.name), quantity: null, unit: line.unit });
+      continue;
+    }
     const quantity = parseDecimal(line.amount);
     if (quantity === null || quantity <= 0) {
       issues.amount = 'Enter a number above zero.';

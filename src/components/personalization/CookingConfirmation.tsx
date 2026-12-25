@@ -38,14 +38,14 @@ function UsageCard({ row, editing, busy, change, onFocus }: {
         <View style={page.row}>
           <Text style={page.label}>Using</Text>
           <View style={page.grow}>
-            <Field label={`Amount used for ${row.name}`} keyboardType="decimal-pad" editable={!busy}
+            <Field label={`Amount used for ${row.name}`} keyboardType="default" editable={!busy}
               value={row.used} onFocus={onFocus} onChangeText={(amount) => change({ amount })} />
           </View>
           <Text style={page.label}>{row.unit}</Text>
         </View>
       ) : (
         <Text style={page.label}>
-          {excluded ? 'Skipped · No deduction' : `${skipped ? 'Skipped' : 'Using'} · ${row.used || '—'} ${row.unit}`}
+          {excluded ? 'Skipped · No deduction' : `${skipped ? 'Skipped' : 'Using'} · ${row.used || (skipped ? '' : '—')} ${row.unit}`}
         </Text>
       )}
       <Text style={page.note}>Remaining · {problem ? '—' : stock(row.remaining)}</Text>

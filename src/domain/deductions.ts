@@ -4,7 +4,7 @@ import { parseDecimal } from './validation';
 
 export const undoWindowMs = 8000;
 
-export interface CookingLine extends RecipeIngredient {
+export type CookingLine = RecipeIngredient & {
   recipeId: number;
   name: string;
   stocked: number;
@@ -23,14 +23,16 @@ export interface UsageRow {
   available: number | null;
   stockUnit: Unit | null;
   used: string;
-  unit: Unit;
+  unit: RecipeIngredient['unit'];
   remaining: number | null;
   status: 'ready' | 'excluded' | 'skipped' | 'invalid' | 'insufficient';
   reason?: string;
 }
 
+type MeasuredLine = CookingLine & { quantity: number };
+
 function review(
-  line: CookingLine, total: Requirement, places: number, key: string, edit?: UsageEdits[string],
+  line: MeasuredLine, total: Requirement, places: number, key: string, edit?: UsageEdits[string],
 ): UsageRow {
   const { ingredientId, name, available, stockUnit, unit } = line;
   const row: UsageRow = {
@@ -71,10 +73,11 @@ function review(
 // Group by ingredient and compatible dimension, exactly as the matcher does.
 // At most one dimension of any ingredient can match its inventory entry.
 export function reviewDeductions(lines: readonly CookingLine[], edits: UsageEdits = {}) {
-  const places = lines.reduce((max, line) =>
+  const measured = lines.filter((line): line is MeasuredLine => line.quantity !== null);
+  const places = measured.reduce((max, line) =>
     Math.max(max, decimalPlaces(line.quantity), decimalPlaces(line.available ?? 0)), 0);
-  const sources = new Map<string, CookingLine>();
-  const normalized = lines.map((line) => {
+  const sources = new Map<string, MeasuredLine>();
+  const normalized = measured.map((line) => {
     const value = amount(line.quantity, line.unit, places);
     const key = `${line.ingredientId}:${value.unit}`;
     const previous = sources.get(key);
@@ -84,6 +87,13 @@ export function reviewDeductions(lines: readonly CookingLine[], edits: UsageEdit
   });
   const rows = Array.from(sumRequirements([normalized]), ([key, total]) =>
     review(sources.get(key)!, total, places, key, edits[key]));
+  const skipped = new Set<number>();
+  for (const line of lines) {
+    if (line.quantity !== null || skipped.has(line.ingredientId)) continue;
+    skipped.add(line.ingredientId);
+    rows.push({ ...line, key: line.ingredientId + ':optional', status: 'skipped',
+      remaining: line.available, used: '', reason: 'No fixed amount to deduct.' });
+  }
   const deductions = rows.filter((row) => row.status === 'ready');
   const blocked = rows.some((row) => row.status === 'invalid' || row.status === 'insufficient');
   return { rows, deductions, blocked, canDeduct: !blocked && deductions.length > 0 };

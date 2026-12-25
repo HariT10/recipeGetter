@@ -1,6 +1,6 @@
 # Local database design
 
-The app stores one kitchen in `recipe-getter.db` on the device. Recipes, current stock and pantry defaults share one ingredient catalogue. Quick selection is temporary and has no table. [Local cooking history](personalization-data.md) supports optional, confirmed deductions. Accounts and cloud synchronization remain outside this design.
+The app stores the guest kitchen in `recipe-getter.db` and each [optional account](authentication.md) in its own local file. Recipes, current stock and pantry defaults share one ingredient catalogue within each kitchen. Quick selection is temporary and has no table. [Local cooking history](personalization-data.md) supports optional, confirmed deductions. Sprint 7G adds local synchronization metadata and an account-only queue. Sprint 7H selects the active database. No sync worker runs.
 
 The schema is defined in [migrations.ts](../src/database/migrations.ts). The [domain models](../src/domain/models.ts) use camelCase fields and booleans. [Repositories](../src/repositories/) translate between these models and SQLite.
 
@@ -18,17 +18,20 @@ erDiagram
 
     categories {
         INTEGER id PK
+        TEXT sync_id UK
         TEXT name UK
         INTEGER is_default
     }
     recipes {
         INTEGER id PK
+        TEXT sync_id UK
         TEXT name
         INTEGER category_id FK
         TEXT instructions
     }
     ingredients {
         INTEGER id PK
+        TEXT sync_id UK
         TEXT name UK
     }
     recipe_ingredients {
@@ -65,11 +68,11 @@ PK denotes the primary key, FK a foreign key and UK an alternate unique key. An 
 
 | Relation and attributes | PK | UK | Foreign keys |
 | --- | --- | --- | --- |
-| `categories(id, name, is_default)` | `id` | `name` | None |
-| `recipes(id, name, category_id, instructions?)` | `id` | None | `category_id → categories.id` |
-| `ingredients(id, name)` | `id` | `name` | None |
-| `recipe_ingredients(recipe_id, ingredient_id, quantity, unit)` | `(recipe_id, ingredient_id)` | None | `recipe_id → recipes.id`, `ingredient_id → ingredients.id` |
-| `inventory(ingredient_id, quantity?, unit?)` | `ingredient_id` | None | `ingredient_id → ingredients.id` |
+| `categories(id, name, is_default, sync_id)` | `id` | `name`, `sync_id` | None |
+| `recipes(id, name, category_id, instructions?, sync_id)` | `id` | `sync_id` | `category_id → categories.id` |
+| `ingredients(id, name, sync_id)` | `id` | `name`, `sync_id` | None |
+| `recipe_ingredients(recipe_id, ingredient_id, quantity?, unit)` | `(recipe_id, ingredient_id)` | None | `recipe_id → recipes.id`, `ingredient_id → ingredients.id` |
+| `inventory(ingredient_id, quantity?, unit?, revision?)` | `ingredient_id` | None | `ingredient_id → ingredients.id` |
 | `pantry_staples(ingredient_id, enabled)` | `ingredient_id` | None | `ingredient_id → ingredients.id` |
 
 ### Attributes and constraints
@@ -77,6 +80,7 @@ PK denotes the primary key, FK a foreign key and UK an alternate unique key. An 
 | Attribute | SQLite type | Meaning and rules |
 | --- | --- | --- |
 | `categories.id`, `recipes.id`, `ingredients.id` | INTEGER | Local identifiers. Renaming a record preserves its identity. |
+| `sync_id` | TEXT | Immutable UUIDv4 for a category, ingredient, recipe, photo or cooking event. Local joins keep using integers. |
 | `categories.name` | TEXT | Nonblank, trimmed, unique with SQLite NOCASE. The original display case is preserved. |
 | `categories.is_default` | INTEGER | 1 for a supplied category, 0 for a custom one. Defaults to 0. The repository permits renaming and removing only custom categories. |
 | `recipes.name` | TEXT | Required dish name. Different recipes can share a name. |
@@ -85,11 +89,11 @@ PK denotes the primary key, FK a foreign key and UK an alternate unique key. An 
 | `ingredients.name` | TEXT | Unique canonical ingredient name shared by recipes, inventory and staples. |
 | `recipe_ingredients.recipe_id` | INTEGER | Recipe owning this line. |
 | `recipe_ingredients.ingredient_id` | INTEGER | Ingredient required for this recipe. |
-| `recipe_ingredients.quantity` | REAL | Finite amount strictly greater than zero for one preparation. |
-| `recipe_ingredients.unit` | TEXT | Required, exactly one of `g`, `kg`, `ml`, `L`, `count`, `cup`, `tbsp`, `tsp`, `pinch`. |
+| `recipe_ingredients.quantity` | REAL | Finite positive amount for one preparation. NULL only for the two flexible units. |
+| `recipe_ingredients.unit` | TEXT | Required, exactly one of `g`, `kg`, `ml`, `L`, `count`, `cup`, `tbsp`, `tsp`, `pinch`, `As needed`, `To taste`. |
 | `inventory.ingredient_id` | INTEGER | Ingredient whose stock is recorded. |
 | `inventory.quantity` | REAL | Unknown if NULL. Otherwise finite and at least zero. |
-| `inventory.unit` | TEXT | Same permitted values as recipe units. May be NULL for a known quantity and must be NULL for an unknown quantity. |
+| `inventory.unit` | TEXT | Same measured units as recipes, excluding the two flexible units. May be NULL for a known quantity and must be NULL for an unknown quantity. |
 | `inventory.revision` | TEXT | Local change identifier assigned by triggers. Pre-upgrade rows start with NULL until their first edit. |
 | `pantry_staples.ingredient_id` | INTEGER | Ingredient with a pantry preference. |
 | `pantry_staples.enabled` | INTEGER | 1 enables default availability, 0 retains a disabled preference. Defaults to 1. This flag supplies no quantity. |
@@ -118,7 +122,7 @@ The category index supports filtered recipe lists. The composite primary key sup
 
 ## Functional dependencies and 3NF
 
-The following are the nontrivial dependencies implied by the identifiers and business rules. Name keys use the comparison rules described above.
+The following are the nontrivial dependencies implied by the identifiers and business rules. Name keys use the comparison rules described above. In each table with a sync UUID, that UUID and the primary key also determine each other.
 
 | Relation | Functional dependencies |
 | --- | --- |
@@ -126,7 +130,7 @@ The following are the nontrivial dependencies implied by the identifiers and bus
 | recipes | `id → name, category_id, instructions` |
 | ingredients | `id → name` and `name → id` |
 | recipe_ingredients | `(recipe_id, ingredient_id) → quantity, unit` |
-| inventory | `ingredient_id → quantity, unit` |
+| inventory | `ingredient_id → quantity, unit, revision` |
 | pantry_staples | `ingredient_id → enabled` |
 
 1. **First normal form.** Each field holds one value. Ingredients appear as individual rows, so a recipe needs no list column or repeating ingredient fields.
@@ -135,7 +139,7 @@ The following are the nontrivial dependencies implied by the identifiers and bus
 
 ## Initialization and migration safety
 
-The [root layout](../src/app/_layout.tsx) supplies [Expo SQLiteProvider](https://docs.expo.dev/versions/latest/sdk/sqlite/) with a stable database name and initialization callback. Screens mount after initialization succeeds. The callback enables and verifies [foreign keys on the connection before beginning a transaction](https://www.sqlite.org/foreignkeys.html#fk_enable).
+The [account provider](../src/components/auth/AccountProvider.tsx) supplies [Expo SQLiteProvider](https://docs.expo.dev/versions/latest/sdk/sqlite/) with a stable database name and initialization callback for the active profile. Screens mount after initialization succeeds. The callback enables and verifies [foreign keys on the connection before beginning a transaction](https://www.sqlite.org/foreignkeys.html#fk_enable).
 
 | SQLite user_version | Change applied once |
 | --- | --- |
@@ -145,18 +149,48 @@ The [root layout](../src/app/_layout.tsx) supplies [Expo SQLiteProvider](https:/
 | 3 → 4 | [Expand unit constraints](../src/database/cookingUnitsMigration.ts) on recipe lines and inventory. Copy amounts and IDs unchanged, restore the ingredient index and verify foreign keys. |
 | 4 → 5 | [Add confirmed deductions](../src/database/deductionMigration.ts), a unique cooking request ID and stock revisions. Existing events and stock remain intact. |
 | 5 → 6 | Add an optional photo row per recipe. Existing recipes start without photos. |
+| 6 → 7 | Preserve measured recipe lines and allow NULL quantities only for As needed and To taste. Matching checks presence and deductions skip these lines. |
+| 7 → 8 | [Backfill stable IDs](../src/database/syncMigration.ts), preserve snapshot identity and create a profile, entity state, cooking request registry, outbox, conflict and photo transfer tables. Existing rows form a local baseline with no queued work. |
 
 The runner reads `PRAGMA user_version` under a write lock. It applies only pending steps and advances the version inside the same transaction. A failure rolls back all pending schema changes, data and version updates. Reopening the current version never reseeds deleted items, changes disabled settings or replaces user rows. Unknown newer versions and conflicting unversioned schemas fail without an automatic reset. Append migrations in order and never edit an already released migration.
 
+## Local synchronization in v8
+
+The migration adds columns in place. Expo generates UUIDv4 values locally. Unique indexes and triggers enforce presence and immutability after backfill. The migration leaves the integer keys, recipe lines, stock revisions, native file keys, web JPEGs and timestamps intact. It checks foreign keys before commit. Opening the same profile again only verifies the binding.
+
+| Table | Responsibility |
+| --- | --- |
+| `sync_profile` | One opaque ID per database. The immutable binding identifies guest, demo or a project and owner pair. Protocol, import phase, cursor, last success and training generation are separate fields. |
+| `sync_entity_state` | One row per kind and logical key. Tracks local generation, last operation ID, acknowledged server version and a deletion flag. The row survives hard deletion of the kitchen data. |
+| `cooking_requests` | Unique request, event and operation IDs survive history deletion and undo. Existing request strings are retained. Older events without one receive a UUID once. |
+| `sync_outbox` | Ordered account commands with a unique operation ID, immutable JSON payload, optional unique cooking request ID, undo deadline, attempt count, lease, next attempt time and error code. |
+| `sync_outbox_keys` | Each command's writes and references, with generations, expected versions and the preceding pending writer for each key. |
+| `sync_conflicts` | Reserved for a remote value or deletion, remote version and reason. The linked operation retains the local proposal. |
+| `sync_photo_transfers` | Account photo and recipe IDs, file key or pinned web bytes, expected digest, direction and retry state. Transfers are inactive. |
+
+Stock and staples have distinct kinds keyed by the same ingredient UUID. Favourites use the recipe UUID. The `sync_feedback_keys` view combines the target kind with sorted member UUIDs. A meal containing one dish keeps a different key from a rating of that dish. All recipe lines belong to the complete recipe command. A stock move updates the old and new keys in one command. Recipe removal captures the photo, favourite and full rating targets before cascades run.
+
+[Local change tracking](../src/repositories/syncChanges.ts) runs inside each repository transaction. An unchanged desired value creates no command. A failed outbox or key write rolls back the kitchen edit and metadata. Guest edits retain local identity and deletion metadata without an outbox or transfer. Demo edits skip synchronization tracking. A separate database initialized for an account is the only source of pending work. There is no conversion from guest to account.
+
+[Queue operations](../src/repositories/syncQueue.ts) check project and owner under the write lock. The earliest command must be ready, free of conflicts and outside its undo hold. Claiming it increments its attempt count and leases it for 60 seconds. Retry preserves the ID and payload. A receipt updates versions for that attempt, fills in dependent expected versions and removes only the acknowledged command. A stale attempt cannot discard a newer edit. Strict ordering can delay unrelated work behind a blocked command. The [cloud design](cloud-architecture.md) describes future scheduling and reconciliation.
+
+Use [accountTransaction](../src/database/syncProfile.ts) and direct SQL for future incoming changes and their metadata. Only local repositories create commands, so applying accepted values cannot generate an echo. Calling a repository inside a transaction would also deadlock the serialized connection. Application edits must go through the repositories.
+
 ### Cooking and stock
 
-Each confirmation receives a local request ID. A unique index prevents repeated submissions from creating two events. [Cooking history](../src/repositories/cookingHistory.ts) writes the event, dish snapshots and any [deductions](../src/repositories/deductions.ts) in one immediate transaction. A fresh read of the recipe lines and stock must agree with the preview. A mismatch requires review. Any failure rolls back the entire operation.
+The preview is bound to one profile. A confirmation reserves a durable request ID before writing any balances. Reusing that request fails even after the event is gone. [Cooking history](../src/repositories/cookingHistory.ts) writes the event, dish snapshots and any [deductions](../src/repositories/deductions.ts) in one immediate transaction. A fresh read of the recipe lines and stock must agree with the preview. A mismatch requires review. Any failure rolls back the entire operation.
 
 `cooking_deductions` stores one row per event and deducted ingredient, including the actual amount and unit, the before and after balances, the original stock unit and the resulting stock revision. Inventory insert and update triggers assign fresh revisions. The ingredient ID is a snapshot so deleting stock cannot erase the evidence needed to detect a conflict. Deleting an event cascades to its deduction rows without writing to inventory.
+
+The event members store recipe and category UUIDs alongside the original snapshots. Deductions store ingredient UUIDs. On upgrade, AUTOINCREMENT allows reuse of a live recipe UUID or one historical UUID per missing recipe number. The migration reserves recipe numbers through the largest historical ID. It links built-in categories and stock with a matching revision. Custom category numbers and unproven stock references each get a historical-only UUID because SQLite can reuse their numbers. The event and member pair identifies each local snapshot.
+
+Account cooking writes a single `cook` command with recipe references, actual usage, units and before and after balances. Quick Select and record-only commands contain no stock changes. The eight-second hold survives a restart. Undo checks time and revisions, restores the prior amounts and cancels the unattempted command in one transaction. Cancellation is forbidden after release, even if the clock moves back. Ordinary history deletion creates an event tombstone and preserves stock.
 
 ## Recipe photos
 
 [Photo storage](../src/repositories/photos.ts) keeps compressed JPEGs local. Native installations use a generated key in SQLite and an app-owned file in the documents directory. Replacement writes a fresh copy before committing. Cleanup checks for references before removing an old or rolled-back copy. A crash or file error can leave an unused file. The original library image is never a cleanup target.
+
+Guest files retain their original directory. Account files use an opaque profile subdirectory. Reads and cleanup check that the file key belongs to this profile. A pending photo transfer pins the native file or a copy of the web JPEG across replacement and deletion. Only the photo UUID appears in the recipe command.
 
 Web stores the JPEG in the recipe photo row, subject to browser storage limits and clearing site data. The temporary demo database holds its own photos in memory. Missing or unreadable images fall back to category icons.
 
@@ -171,6 +205,8 @@ Web stores the JPEG in the recipe photo row, subject to browser storage limits a
 - One stock entry per ingredient avoids double counting but cannot represent multiple batches. REAL supports fractional measurements with floating-point precision. Recipe lines allow one amount per ingredient and have no custom presentation order. These are storage choices for V1.
 
 ## Verification
+
+The [v8 upgrade tests](../tests/database/syncMigration.test.node.ts) create populated v7 files, close and reopen them, compare the kitchen and ML datasets, and inject a late schema collision. The [queue tests](../tests/database/syncQueue.test.node.ts) cover ownership, retry leases, rollback, cascades, command dependencies, photo pins, cooking replay and undo. Older migration fixtures use the columns available in their original versions.
 
 Use the Node version in `.nvmrc`. Run `npm test -- --selectProjects SQLite` for the database suites or `npm test` for all projects. Run `npm run typecheck` and `npm run lint` for static checks.
 

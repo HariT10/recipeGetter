@@ -75,7 +75,7 @@ test('both sources reuse the dish fit, Surprise Me bypasses it and removing feed
   await press('Find Recipes');
   expect(await screen.findByText('Personalized')).toBeTruthy();
   expect(dishOrder()).toEqual(['Berry', 'Apple']);
-  await fireEvent.press(screen.getAllByText('All quantities verified')[0]);
+  await fireEvent.press(screen.getAllByText('You have everything!')[0]);
   await press('Surprise Me');
   expect(await screen.findByText('Your surprise')).toBeTruthy();
   expect(screen.queryByText('Personalized')).toBeNull();
@@ -154,7 +154,7 @@ test('a failed dish fit leaves complete meals personalized and meal edits only r
   await button('Remove like for Berry');
   expect(dishOrder()).toEqual(['Apple', 'Berry']);
   expect(screen.queryByText('Personalized')).toBeNull();
-  await select('Complete Meals');
+  await select('Meals');
   await press('Meat Dish');
   await press('Find Meals');
   expect(await screen.findByText('Personalized')).toBeTruthy();
@@ -168,7 +168,7 @@ test('a failed dish fit leaves complete meals personalized and meal edits only r
   await button('Like Berry + Salad');
   expect(dishOrder()).toEqual(['Apple', 'Berry']);
   expect(screen.queryByText('Personalized')).toBeNull();
-  await select('Individual Dishes');
+  await select('Dishes');
   await press('Base');
   await press('Find Recipes');
   expect(await screen.findByText('Personalized')).toBeTruthy();
@@ -217,7 +217,8 @@ test('dish filtering, quantities, saved details and refreshed stock after a kitc
   await press('Find Recipes');
   expect(await screen.findByText('Ready to cook')).toBeTruthy();
   expect(screen.queryByText('Stuffed peppers')).toBeNull();
-  await press(/verified/);
+  expect(screen.getByText('1 found')).toBeTruthy();
+  await press(/You have everything/);
   expect(screen.getByText('rice · 150 g available')).toBeTruthy();
   await press('Lemon rice, Base');
   expect(router.getPathname()).toBe(`/recipe/${id}`);
@@ -276,7 +277,7 @@ test('meal categories default to all built-ins, missing categories never yield p
   await save('Rice salad', 3);
   await inventory.saveByName(mockDb, { name: 'rice', quantity: 200, unit: 'g' });
   await open();
-  await select('Complete Meals');
+  await select('Meals');
   for (const name of ['Base', 'Meat Dish', 'Veggie Dish']) {
     expect(await screen.findByRole('button', { name, selected: true })).toBeTruthy();
   }
@@ -305,7 +306,7 @@ test('complete meals group tappable custom and default dishes, using Quick Selec
   await select('Quick Select');
   await press('rice');
   await press('carrot');
-  await select('Complete Meals');
+  await select('Meals');
   await press('Meat Dish');
   await press('Veggie Dish');
   await press('Side');
@@ -361,7 +362,7 @@ test('deleting a selected category never silently reduces a requested meal', asy
   await save('Rice bowl', 1);
   await inventory.saveByName(mockDb, { name: 'rice', quantity: 150, unit: 'g' });
   await open();
-  await select('Complete Meals');
+  await select('Meals');
   await press('Meat Dish');
   await press('Veggie Dish');
   await press('Extra');

@@ -17,6 +17,19 @@ export function normalizeIngredientName(value: string): string {
 // Accept a single decimal point or decimal comma from a mobile keypad.
 export function parseDecimal(value: string): number | null {
   const text = value.trim().replace(',', '.');
+  const fraction = /^(?:(\d+)\s+)?(\d+)\/(\d+)$/.exec(text);
+  if (fraction) {
+    const whole = Number(fraction[1] ?? 0);
+    const top = Number(fraction[2]);
+    const bottom = Number(fraction[3]);
+    if (![whole, top, bottom].every(Number.isSafeInteger) || !bottom || (fraction[1] && top >= bottom)) return null;
+    return whole + top / bottom;
+  }
+  const symbol = /^(\d*)\s*([¼½¾])$/.exec(text);
+  if (symbol) {
+    const whole = Number(symbol[1]);
+    return Number.isSafeInteger(whole) ? whole + ('¼½¾'.indexOf(symbol[2]) + 1) / 4 : null;
+  }
   if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text)) return null;
   const number = Number(text);
   // An amount too small for SQLite REAL must not become a known zero.

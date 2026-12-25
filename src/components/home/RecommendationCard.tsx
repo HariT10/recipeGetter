@@ -20,6 +20,7 @@ const labels = {
 };
 
 function describe(check: IngredientCheck, name: string) {
+  if (!check.required) return (check.state === 'MISSING' ? 'Missing ' : '') + name + ' · ' + check.unit;
   const needed = `${check.required} ${check.unit}`;
   switch (check.state) {
     case 'VERIFIED': return `${name} · ${needed} available`;
@@ -50,14 +51,14 @@ export function RecommendationCard({ result, data, actions }: {
   const verified = checks.length - issues.length;
   const visible = expanded ? checks : issues.slice(0, 3);
   const summary = issues.length > 3 ? `Show all ${checks.length} amounts`
-    : verified === checks.length ? 'All quantities verified' : `${verified} of ${checks.length} amounts verified`;
+    : verified === checks.length ? 'You have everything!' : `${verified} of ${checks.length} amounts verified`;
   const color = status === 'READY' ? colors.primary : status === 'NEAR_MATCH' ? colors.danger : colors.ink;
   const icon = status === 'READY' ? 'check-circle' as const
     : status === 'NEAR_MATCH' ? 'minus-circle-outline' as const
     : 'help-circle-outline' as const;
 
   return (
-    <View style={page.card}>
+    <View style={[page.card, styles.card]}>
       <View style={styles.status}>
         <Icon name={icon} size={20} color={color} />
         <Text style={[page.label, { color, flexShrink: 1 }]}>{labels[status]}</Text>
@@ -114,12 +115,13 @@ export function RecommendationCard({ result, data, actions }: {
 }
 
 const styles = StyleSheet.create({
+  card: { gap: spacing.tiny, paddingVertical: spacing.small },
   status: { flexDirection: 'row', alignItems: 'center', gap: spacing.small },
   dish: { minHeight: sizes.touch },
   name: { ...typography.card, color: colors.ink },
   divider: { ...page.divider, paddingTop: spacing.small },
   pressed: { opacity: 0.65 },
   short: { color: colors.danger },
-  more: { minHeight: sizes.touch, marginVertical: -spacing.small },
+  more: { minHeight: sizes.touch, marginVertical: -spacing.tiny },
   summary: { ...typography.note, fontWeight: '600', color: colors.primary, flexShrink: 1 },
 });

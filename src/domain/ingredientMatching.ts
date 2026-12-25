@@ -1,7 +1,7 @@
 import {
   type Amount, amount, type BaseUnit, decimal, decimalPlaces, type Requirement, sumRequirements,
 } from './measurements';
-import type { InventoryItem, PantryStaple, Recipe } from './models';
+import type { FlexibleAmount, InventoryItem, PantryStaple, Recipe } from './models';
 
 export type IngredientSource =
   | { type: 'kitchen'; inventory: readonly InventoryItem[] }
@@ -12,7 +12,7 @@ export type Dish = Pick<Recipe, 'id' | 'name' | 'categoryId' | 'ingredients'>;
 export type IngredientCheck = {
   ingredientId: number;
   required: string;
-  unit: BaseUnit;
+  unit: BaseUnit | FlexibleAmount;
 } & (
   | { state: 'VERIFIED' | 'MISSING' | 'UNKNOWN' }
   | { state: 'INCOMPATIBLE'; stockUnit: BaseUnit }
@@ -42,7 +42,7 @@ function check(line: Requirement, stock: Amount | null | undefined, places: numb
 export function createMatcher(recipes: readonly Dish[], source: IngredientSource, staples: readonly PantryStaple[]) {
   let places = 0;
   for (const recipe of recipes) {
-    for (const line of recipe.ingredients) places = Math.max(places, decimalPlaces(line.quantity));
+    for (const line of recipe.ingredients) if (line.quantity !== null) places = Math.max(places, decimalPlaces(line.quantity));
   }
 
   // A missing key means absent. A null entry is present with no known amount.
@@ -63,14 +63,24 @@ export function createMatcher(recipes: readonly Dish[], source: IngredientSource
 
   const lines = new Map(recipes.map((recipe) => [
     recipe.id,
-    recipe.ingredients.map(({ ingredientId, quantity, unit }) => ({
+    recipe.ingredients.flatMap(({ ingredientId, quantity, unit }) => quantity === null ? [] : [{
       ingredientId, ...amount(quantity, unit, places),
-    })),
+    }]),
   ]));
 
   return function match(dishes: Dish[]): Recommendation {
     const totals = sumRequirements(dishes.map((dish) => lines.get(dish.id) ?? []));
     const checks = Array.from(totals.values(), (need) => check(need, stock.get(need.ingredientId), places));
+    const present = new Set(checks.map(item => item.ingredientId));
+    for (const dish of dishes) {
+      for (const { ingredientId, quantity, unit } of dish.ingredients) {
+        if (quantity !== null || present.has(ingredientId)) continue;
+        present.add(ingredientId);
+        const item = stock.get(ingredientId);
+        checks.push({ ingredientId, unit, required: '',
+          state: item === undefined || item?.quantity === BigInt(0) ? 'MISSING' : 'VERIFIED' });
+      }
+    }
     const blocked = checks.some((item) => item.state === 'MISSING' || item.state === 'INSUFFICIENT');
     const verified = checks.every((item) => item.state === 'VERIFIED');
     return { dishes, checks, status: blocked ? 'NEAR_MATCH' : verified ? 'READY' : 'CHECK_QUANTITIES' };

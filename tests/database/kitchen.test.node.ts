@@ -84,7 +84,7 @@ test('a version 1 kitchen can have a custom staple with a smaller ID than any de
   try {
     await migrations[0](old);
     await old.execAsync('PRAGMA user_version = 1');
-    const id = await ingredients.create(old, 'coriander');
+    const id = (await old.runAsync("INSERT INTO ingredients(name) VALUES ('coriander')")).lastInsertRowId;
     await initializeDatabase(old);
     expect(await pantryStaples.addByName(old, 'coriander')).toBe(id);
     expect(await pantryStaples.remove(old, id)).toBe(true);

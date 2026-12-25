@@ -1,5 +1,5 @@
 import type { Database } from '@/database/connection';
-import { initializeDatabase } from '@/database/migrations';
+import { initializeDemoDatabase } from '@/database/migrations';
 import type { Unit } from '@/domain/models';
 import { validateDraft } from '@/domain/recipeForm';
 import { categories } from '@/repositories/categories';
@@ -88,8 +88,7 @@ const stock: [string, number, Unit][] = [
 ];
 
 export async function seedDemo(db: Database & { databasePath: string }) {
-  if (db.databasePath !== ':memory:') throw new Error('Samples require a temporary demo kitchen.');
-  await initializeDatabase(db);
+  await initializeDemoDatabase(db);
   if ((await recipes.list(db)).length) return;
   await categories.create(db, 'Accompaniments');
   for (const category of await categories.list(db)) {

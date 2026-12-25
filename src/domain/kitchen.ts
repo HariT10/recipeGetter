@@ -41,6 +41,7 @@ export function filterStock(stock: Stock[], query: string) {
 
 export function describeStock({ quantity, unit }: InventoryItem) {
   if (quantity === null) return 'Quantity unknown';
+  if (unit === 'count') return quantityText(quantity) + (quantity === 1 ? ' piece' : ' pieces');
   return unit ? `${quantityText(quantity)} ${unit}` : quantityText(quantity);
 }
 

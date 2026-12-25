@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from 'react';
 import { Keyboard, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { CategoryStrip } from '@/components/CategoryStrip';
 import { Action, Choice, Icon } from '@/components/Controls';
 import { QuickSelect, Selector } from '@/components/home/HomeFilters';
 import { HomeResults } from '@/components/home/Results';
@@ -85,9 +86,12 @@ export default function HomeScreen() {
         }}>
           <ScrollView ref={scroll} onLayout={measureViewport} contentContainerStyle={styles.content}
             keyboardShouldPersistTaps="handled" keyboardDismissMode="on-drag">
-            <View style={page.wrap}>
-              <Icon name="pot-steam-outline" size={19} />
-              <Text style={[page.label, { color: colors.primary }]}>RecipeGetter</Text>
+            <View style={page.row}>
+              <View style={page.wrap}>
+                <Icon name="pot-steam-outline" size={19} />
+                <Text style={[page.label, { color: colors.primary }]}>RecipeGetter</Text>
+              </View>
+              <Action icon="cog-outline" iconOnly label="Settings" variant="text" onPress={() => router.push('/settings')} />
             </View>
             <Text accessibilityRole="header" style={page.heading}>What are we cooking today?</Text>
             <View style={page.group}>
@@ -116,11 +120,8 @@ export default function HomeScreen() {
                       : 'Your inventory is empty. Only enabled staples are included.'}
                   </Text>
                 )}
-                <View style={page.group}>
-                  <Text style={page.label}>What would you like?</Text>
-                  <Selector labels={['Individual Dishes', 'Complete Meals']} second={meals}
-                    onChange={(value) => { resetResults(); setMeals(value); }} />
-                </View>
+                <Selector labels={['Dishes', 'Meals']} second={meals}
+                  onChange={(value) => { resetResults(); setMeals(value); }} />
                 {meals ? (
                   <View style={page.group}>
                     <Text style={page.note}>
@@ -137,15 +138,14 @@ export default function HomeScreen() {
                     </View>
                   </View>
                 ) : (
-                  <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filters}
-                    keyboardShouldPersistTaps="handled">
+                  <CategoryStrip>
                     <Choice label="All" selected={categoryId === null}
                       onPress={() => { resetResults(); setCategory(null); }} />
                     {data.groups.map(({ id, name }) => (
                       <Choice key={id} label={name} selected={categoryId === id}
                         onPress={() => { resetResults(); setCategory(id); }} />
                     ))}
-                  </ScrollView>
+                  </CategoryStrip>
                 )}
                 {removedCategory && (
                   <Text accessibilityRole="alert" style={page.note}>
@@ -174,6 +174,5 @@ export default function HomeScreen() {
 }
 
 const styles = StyleSheet.create({
-  content: { ...page.content, gap: spacing.compact },
-  filters: { gap: spacing.small },
+  content: { ...page.content, gap: spacing.small },
 });

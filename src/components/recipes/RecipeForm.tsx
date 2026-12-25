@@ -12,6 +12,7 @@ import { useFormScroll } from '@/hooks/useFormScroll';
 import { recipes } from '@/repositories/recipes';
 import { spacing } from '@/theme/tokens';
 
+import { PasteIngredients } from './PasteIngredients';
 import { PhotoEditor } from './RecipePhoto';
 import { IngredientRow } from './IngredientRow';
 
@@ -28,13 +29,16 @@ export function RecipeForm({ initial, recipeId, groups, items }: RecipeFormProps
   const [draft, setDraft] = useState(initial);
   const [photo, setPhoto] = useState<string | null>();
   const [picking, setPicking] = useState(false);
+  const [paste, setPaste] = useState<string>();
+  const pendingPaste = !!paste?.trim();
+  const [focusKey, setFocusKey] = useState<number>();
   const nextKey = useRef(initial.lines.length);
   const [submitted, setSubmitted] = useState(false);
   const [saving, setSaving] = useState(false);
   const [failure, setFailure] = useState<string>();
   const { scroll, revealInput, measureViewport } = useFormScroll();
   const positions = useRef<Record<string, number>>({});
-  const finish = useDiscardGuard(photo !== undefined || JSON.stringify(draft) !== JSON.stringify(initial), saving);
+  const finish = useDiscardGuard(pendingPaste || photo !== undefined || JSON.stringify(draft) !== JSON.stringify(initial), saving);
   const { input, errors } = validateDraft(draft);
 
   function change(values: Partial<RecipeDraft>) {
@@ -43,7 +47,7 @@ export function RecipeForm({ initial, recipeId, groups, items }: RecipeFormProps
   }
 
   async function save() {
-    if (saving || picking) return;
+    if (saving || picking || pendingPaste) return;
     Keyboard.dismiss();
     setSubmitted(true);
     if (!input) {
@@ -104,12 +108,17 @@ export function RecipeForm({ initial, recipeId, groups, items }: RecipeFormProps
           <Text style={page.note}>Choose a suggestion or type a new ingredient to save it with this recipe.</Text>
           {submitted && <ErrorText message={errors.ingredients} />}
         </View>
+        <PasteIngredients text={paste} setText={setPaste} existing={draft.lines} items={items} disabled={saving} onFocus={revealInput}
+          add={(lines) => {
+            const kept = draft.lines.filter(line => line.name.trim() || line.amount.trim() || line.unit);
+            change({ lines: [...kept, ...lines.map(line => ({ ...line, key: nextKey.current++ }))] });
+          }} />
         {draft.lines.map((line, index) => (
           <View key={line.key} onLayout={(e) => { positions.current[line.key] = e.nativeEvent.layout.y; }}>
             <IngredientRow
               number={index + 1} line={line} items={items} disabled={saving}
               errors={submitted ? errors.lines[line.key] : undefined} onFocus={revealInput}
-              autoFocus={line.key >= initial.lines.length}
+              autoFocus={line.key === focusKey}
               onChange={(patch) => change({
                 lines: draft.lines.map((row) => row.key === line.key ? { ...row, ...patch } : row),
               })}
@@ -120,7 +129,10 @@ export function RecipeForm({ initial, recipeId, groups, items }: RecipeFormProps
         <Action
           label="Add ingredient" variant="soft" disabled={saving}
           icon="plus"
-          onPress={() => change({ lines: [...draft.lines, blankLine(nextKey.current++)] })}
+          onPress={() => {
+            setFocusKey(nextKey.current);
+            change({ lines: [...draft.lines, blankLine(nextKey.current++)] });
+          }}
         />
         <View style={page.group}>
           <Text style={page.label}>How to Make (optional)</Text>
@@ -132,8 +144,9 @@ export function RecipeForm({ initial, recipeId, groups, items }: RecipeFormProps
         </View>
       </ScrollView>
       <View style={[page.footer, page.divider]}>
+        {pendingPaste && <Text style={page.note}>Add the preview to your recipe or cancel the paste before saving.</Text>}
         <ErrorText message={failure} />
-        <Action label={saving ? 'Saving…' : 'Save Recipe'} disabled={saving || picking} onPress={save} />
+        <Action label={saving ? 'Saving…' : 'Save Recipe'} disabled={saving || picking || pendingPaste} onPress={save} />
       </View>
     </>
   );

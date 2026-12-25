@@ -12,6 +12,7 @@
     "plugins": [
       "expo-router",
       "expo-sqlite",
+      "expo-secure-store",
       ["expo-image-picker", {
         "cameraPermission": "Take an optional photo of your recipe.",
         "photosPermission": "Choose a photo for your recipe.",

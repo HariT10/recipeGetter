@@ -1,8 +1,9 @@
 import { Tabs, type TabsScreenOptions } from 'expo-router/js-tabs';
-import { Platform } from 'react-native';
+import { Platform, useWindowDimensions } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import { Icon, type SymbolName } from '@/components/Controls';
-import { colors, typography } from '@/theme/tokens';
+import { colors, spacing, typography } from '@/theme/tokens';
 
 function tabOptions(title: string, symbol: SymbolName): TabsScreenOptions {
   return {
@@ -14,6 +15,9 @@ function tabOptions(title: string, symbol: SymbolName): TabsScreenOptions {
 }
 
 export default function TabLayout() {
+  const { bottom } = useSafeAreaInsets();
+  const { fontScale } = useWindowDimensions();
+  const paddingBottom = Math.max(bottom, spacing.small);
   return (
     <Tabs
       screenOptions={{
@@ -21,7 +25,11 @@ export default function TabLayout() {
         tabBarActiveTintColor: colors.primary,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: typography.tab,
-        tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.divider },
+        tabBarLabelPosition: 'below-icon',
+        tabBarStyle: {
+          backgroundColor: colors.surface, borderTopColor: colors.divider, paddingBottom,
+          paddingTop: spacing.tiny, height: 40 + Math.ceil(18 * fontScale) + paddingBottom,
+        },
       }}
     >
       <Tabs.Screen name="index" options={tabOptions('Home', 'home-outline')} />

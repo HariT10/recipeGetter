@@ -124,8 +124,8 @@ export default function KitchenScreen() {
                   onPress={() => openForm(item)}
                 >
                   <Text style={styles.ingredient}>{item.name}</Text>
-                  <Text style={[item.quantity === null ? page.note : styles.amount, styles.right]}>
-                    {describeStock(item)}
+                  <Text style={[item.quantity === null ? page.note : styles.amount, styles.right, item.quantity === 0 && styles.emptyStock]}>
+                    {item.quantity === 0 ? `Out of stock · ${describeStock(item)}` : describeStock(item)}
                   </Text>
                 </Pressable>
                 {item.quantity !== null && (
@@ -173,13 +173,14 @@ export default function KitchenScreen() {
 const styles = StyleSheet.create({
   header: { paddingHorizontal: spacing.page, paddingVertical: spacing.small, gap: spacing.small },
   wrap: { flexWrap: 'wrap' },
-  list: { flexGrow: 1, paddingHorizontal: spacing.page, gap: spacing.compact },
+  list: { flexGrow: 1, paddingBottom: spacing.small, paddingHorizontal: spacing.page, gap: spacing.compact },
   stock: { paddingVertical: 0, paddingRight: spacing.tiny, gap: 0 },
   edit: { paddingVertical: spacing.small, minHeight: sizes.touch, flexWrap: 'wrap' },
   right: { textAlign: 'right', flexShrink: 1, marginLeft: 'auto' },
   adjust: { flexDirection: 'row' },
   pressed: { opacity: 0.65 },
   ingredient: { ...typography.card, color: colors.ink, textTransform: 'capitalize', flexShrink: 1 },
+  emptyStock: { color: colors.danger },
   amount: { ...typography.label, color: colors.primary },
   center: { textAlign: 'center' },
   empty: { flexBasis: 'auto', flexShrink: 0 },

@@ -145,7 +145,7 @@ test('search normalizes names and distinguishes no results from empty stock', as
   await enter('Search ingredients', 'tomatoes');
   expect(await screen.findByText('No matching ingredients')).toBeTruthy();
   await press('Show all ingredients');
-  expect(await button('Edit apples, 3 count')).toBeTruthy();
+  expect(await button('Edit apples, 3 pieces')).toBeTruthy();
   expect(screen.getByText('2 ingredients')).toBeTruthy();
 });
 

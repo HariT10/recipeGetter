@@ -4,6 +4,7 @@ import type { InventoryItem, NamedInventoryItem } from '@/domain/models';
 import { validateQuantity } from '@/domain/validation';
 
 import { resolveIngredientInTransaction } from './ingredients';
+import { editRow, trackInsert } from './syncRows';
 
 async function insertStock(db: Database, item: InventoryItem) {
   if (item.quantity !== null) validateQuantity(item.quantity, 'inventory');
@@ -11,20 +12,23 @@ async function insertStock(db: Database, item: InventoryItem) {
     'INSERT INTO inventory (ingredient_id, quantity, unit) VALUES (?, ?, ?)',
     item.ingredientId, item.quantity, item.unit,
   );
+  await trackInsert(db, 'stock', item.ingredientId);
 }
 
 async function updateStock(db: Database, item: InventoryItem, previousId: number) {
   if (item.quantity !== null) validateQuantity(item.quantity, 'inventory');
-  const result = await db.runAsync(
-    'UPDATE inventory SET ingredient_id = ?, quantity = ?, unit = ? WHERE ingredient_id = ?',
-    item.ingredientId, item.quantity, item.unit, previousId,
-  );
-  return result.changes === 1;
+  return editRow(db, 'stock', previousId, async () => {
+    const result = await db.runAsync(
+      'UPDATE inventory SET ingredient_id = ?, quantity = ?, unit = ? WHERE ingredient_id = ?',
+      item.ingredientId, item.quantity, item.unit, previousId,
+    );
+    return result.changes === 1;
+  }, item.ingredientId);
 }
 
 export const inventory = {
   create(db: Database, item: InventoryItem) {
-    return withConnection(db, () => insertStock(db, item));
+    return transaction(db, () => insertStock(db, item));
   },
 
   saveByName(db: Database, input: NamedInventoryItem, previousId?: number) {
@@ -68,13 +72,13 @@ export const inventory = {
   },
 
   update(db: Database, item: InventoryItem) {
-    return withConnection(db, () => updateStock(db, item, item.ingredientId));
+    return transaction(db, () => updateStock(db, item, item.ingredientId));
   },
 
   remove(db: Database, ingredientId: number) {
-    return withConnection(db, async () => {
+    return transaction(db, () => editRow(db, 'stock', ingredientId, async () => {
       const result = await db.runAsync('DELETE FROM inventory WHERE ingredient_id = ?', ingredientId);
       return result.changes === 1;
-    });
+    }));
   },
 };

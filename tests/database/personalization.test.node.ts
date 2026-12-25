@@ -14,6 +14,7 @@ import { favourites, feedback } from '@/repositories/preferences';
 import { recipes } from '@/repositories/recipes';
 import { getTrainingData } from '@/repositories/trainingData';
 
+import { legacyRecipe } from './legacyKitchen';
 import { NodeDatabase } from './nodeDatabase';
 
 let db: NodeDatabase;
@@ -49,12 +50,14 @@ async function previousVersion() {
 
 test('a populated version 2 upgrades once with recipe IDs, lines, categories, stock and preferences intact', async () => {
   await previousVersion();
-  const side = await categories.create(db, 'Side');
-  const id = await save('Pilaf', side);
-  await save('Herb rice', 1);
-  await inventory.saveByName(db, { name: 'Rice', quantity: 0.5, unit: 'kg' });
-  const spice = await pantryStaples.addByName(db, 'Ginger');
-  await pantryStaples.update(db, { ingredientId: spice, enabled: false });
+  const side = (await db.runAsync("INSERT INTO categories(name) VALUES ('Side')")).lastInsertRowId;
+  const id = await legacyRecipe(db, 'Pilaf', 'rice', 150, 'g', side);
+  await legacyRecipe(db, 'Herb rice');
+  await db.execAsync(`
+    INSERT INTO inventory SELECT id, 0.5, 'kg' FROM ingredients WHERE name = 'rice';
+    INSERT INTO ingredients(name) VALUES ('ginger');
+    INSERT INTO pantry_staples SELECT id, 0 FROM ingredients WHERE name = 'ginger';
+  `);
   const read = () => Promise.all([
     recipes.get(db, id), recipes.listForRecommendations(db), categories.list(db),
     ingredients.list(db), inventory.list(db), pantryStaples.list(db),
@@ -71,7 +74,7 @@ test('a populated version 2 upgrades once with recipe IDs, lines, categories, st
 
 test('a failed migration restores the previous schema, lines, data and version', async () => {
   await previousVersion();
-  const id = await save('Pilaf', 1);
+  const id = await legacyRecipe(db, 'Pilaf');
   const original = await recipes.get(db, id);
   await db.execAsync('CREATE TABLE feedback_recipes (preserved INTEGER)');
   await expect(initializeDatabase(db)).rejects.toThrow(/already exists/i);
