@@ -5,9 +5,12 @@ import { join } from 'node:path';
 
 import { initializeDatabase, migrations } from '@/database/migrations';
 import { categories } from '@/repositories/categories';
+import { cookingHistory } from '@/repositories/cookingHistory';
+import { previewCooking } from '@/repositories/deductions';
 import { ingredients } from '@/repositories/ingredients';
 import { inventory } from '@/repositories/inventory';
 import { pantryStaples } from '@/repositories/pantryStaples';
+import { favourites, feedback } from '@/repositories/preferences';
 import { recipes } from '@/repositories/recipes';
 
 import { NodeDatabase } from './nodeDatabase';
@@ -22,17 +25,18 @@ afterEach(() => {
   db.sqlite.close();
 });
 
-test('initializes six tables, foreign keys, default categories and enabled pantry items', async () => {
+test('initializes all application tables, foreign keys, default categories and enabled pantry items', async () => {
   expect(await db.getFirstAsync('PRAGMA foreign_keys')).toEqual({ foreign_keys: 0 });
   await initializeDatabase(db);
   expect(await db.getFirstAsync('PRAGMA foreign_keys')).toEqual({ foreign_keys: 1 });
   expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: migrations.length });
   expect(await db.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
   const tables = await db.getAllAsync<{ name: string }>(
-    "SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name",
+    "SELECT name FROM sqlite_schema WHERE type = 'table' AND name NOT LIKE 'sqlite_%' ORDER BY name",
   );
   expect(tables.map((row) => row.name)).toEqual([
-    'categories', 'ingredients', 'inventory', 'pantry_staples', 'recipe_ingredients', 'recipes',
+    'categories', 'cooking_deductions', 'cooking_event_recipes', 'cooking_events', 'favourite_recipes', 'feedback_recipes',
+    'ingredients', 'inventory', 'pantry_staples', 'recipe_ingredients', 'recipe_photos', 'recipes', 'recommendation_feedback',
   ]);
   const defaults = await categories.list(db);
   expect(defaults.map((item) => item.name)).toEqual(['Base', 'Meat Dish', 'Veggie Dish']);
@@ -51,7 +55,8 @@ test('repeated initialization preserves disabled and removed defaults and custom
   await initializeDatabase(db);
   const [salt, pepper] = await pantryStaples.list(db);
   await pantryStaples.update(db, { ...salt, enabled: false });
-  await pantryStaples.remove(db, pepper.ingredientId);
+  // Simulate a default removed before the repository protected built-in staples.
+  await db.runAsync('DELETE FROM pantry_staples WHERE ingredient_id = ?', pepper.ingredientId);
   await ingredients.rename(db, pepper.ingredientId, 'peppercorns');
   const categoryId = await categories.create(db, 'Desserts');
   const before = await pantryStaples.list(db);
@@ -88,6 +93,94 @@ test('a migration collision rolls back pending schema, seeds and version without
   expect(await db.getAllAsync('SELECT * FROM pantry_staples')).toEqual([{ note: 'keep' }]);
   expect(await db.getFirstAsync("SELECT name FROM sqlite_schema WHERE name = 'categories'")).toBeNull();
   expect(db.sqlite.isTransaction).toBe(false);
+});
+
+async function versionThreeKitchen() {
+  await db.execAsync('PRAGMA foreign_keys = ON');
+  for (const migrate of migrations.slice(0, 3)) await migrate(db);
+  await db.execAsync('PRAGMA user_version = 3');
+  const rice = await inventory.saveByName(db, { name: 'Rice', quantity: 1.25, unit: 'kg' });
+  await inventory.saveByName(db, { name: 'Water', quantity: null, unit: null });
+  await inventory.saveByName(db, { name: 'Salt', quantity: 0, unit: null });
+  const recipe = await recipes.create(db, {
+    name: 'Steamed rice', categoryId: 1, instructions: 'Steam until tender.',
+    ingredients: [{ ingredientId: rice, quantity: 125.5, unit: 'g' }],
+  });
+  return { rice, recipe };
+}
+
+test('version 4 widens both unit constraints while preserving the kitchen, links and history', async () => {
+  const { rice, recipe } = await versionThreeKitchen();
+  const target = { kind: 'dish', recipeIds: [recipe] } as const;
+  await cookingHistory.record(db, { ...target, source: 'recipe', surprise: false, categoryFiltered: false });
+  await favourites.set(db, recipe, true);
+  await feedback.set(db, target, 'like');
+  const read = () => Promise.all([
+    recipes.get(db, recipe), ingredients.list(db), inventory.list(db), pantryStaples.list(db),
+    cookingHistory.list(db), favourites.list(db), feedback.list(db),
+  ]);
+  const before = await read();
+  await expect(db.runAsync("UPDATE recipe_ingredients SET unit = 'cup'")).rejects.toThrow(/check/i);
+  await initializeDatabase(db);
+  await initializeDatabase(db);
+  expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: migrations.length });
+  expect(await read()).toEqual(before);
+  expect(await db.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
+  expect(await db.getFirstAsync("PRAGMA index_info('recipes_by_ingredient')")).toMatchObject({ name: 'ingredient_id' });
+  await db.runAsync("UPDATE recipe_ingredients SET unit = 'cup'");
+  await inventory.update(db, { ingredientId: rice, quantity: 2.5, unit: 'tbsp' });
+  expect((await recipes.get(db, recipe))?.ingredients[0].unit).toBe('cup');
+  expect(await inventory.get(db, rice)).toMatchObject({ quantity: 2.5, unit: 'tbsp' });
+});
+
+test('a failed unit migration leaves version 3 data and constraints usable', async () => {
+  const { recipe } = await versionThreeKitchen();
+  const before = await recipes.get(db, recipe);
+  const stock = await inventory.list(db);
+  await db.execAsync('CREATE TABLE inventory_v4 (preserve TEXT)');
+  await expect(initializeDatabase(db)).rejects.toThrow(/already exists/i);
+  expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 3 });
+  expect(await recipes.get(db, recipe)).toEqual(before);
+  expect(await inventory.list(db)).toEqual(stock);
+  expect(await db.getFirstAsync("SELECT name FROM sqlite_schema WHERE name = 'recipe_ingredients_v4'")).toBeNull();
+  await expect(db.runAsync("UPDATE recipe_ingredients SET unit = 'pinch'")).rejects.toThrow(/check/i);
+});
+
+test('version 5 retains existing events and allows deduction and undo on previously unversioned stock', async () => {
+  const { rice, recipe } = await versionThreeKitchen();
+  await migrations[3](db);
+  await db.execAsync('PRAGMA user_version = 4');
+  const input = {
+    kind: 'dish', source: 'recipe', recipeIds: [recipe], surprise: false, categoryFiltered: false,
+  } as const;
+  await cookingHistory.record(db, input, 100);
+  const history = await cookingHistory.list(db);
+  const stock = await inventory.list(db);
+  await initializeDatabase(db);
+  expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: migrations.length });
+  expect(await db.getAllAsync('SELECT * FROM cooking_deductions')).toEqual([]);
+  expect(await inventory.list(db)).toEqual(stock);
+  const preview = await previewCooking(db, input);
+  const id = await cookingHistory.record(db, input, 200, { preview, deductions: {} });
+  expect(await inventory.get(db, rice)).toMatchObject({ quantity: 1.1245, unit: 'kg' });
+  await initializeDatabase(db);
+  await cookingHistory.undo(db, id, 201);
+  expect(await inventory.list(db)).toEqual(stock);
+  expect(await cookingHistory.list(db)).toEqual(history);
+  expect(await db.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
+});
+
+test('a version 5 migration failure rolls back both column additions and stock triggers', async () => {
+  await versionThreeKitchen();
+  await migrations[3](db);
+  await db.execAsync('PRAGMA user_version = 4; CREATE TABLE cooking_deductions (preserve TEXT)');
+  const stock = await inventory.list(db);
+  await expect(initializeDatabase(db)).rejects.toThrow(/already exists/i);
+  expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 4 });
+  expect(await db.getAllAsync("SELECT name FROM sqlite_schema WHERE name = 'stock_inserted'")).toEqual([]);
+  expect(await db.getAllAsync("SELECT name FROM pragma_table_info('inventory') WHERE name = 'revision'")).toEqual([]);
+  expect(await db.getAllAsync("SELECT name FROM pragma_table_info('cooking_events') WHERE name = 'request_id'")).toEqual([]);
+  expect(await inventory.list(db)).toEqual(stock);
 });
 
 test('refuses to downgrade a newer database', async () => {

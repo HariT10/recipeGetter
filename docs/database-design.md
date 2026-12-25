@@ -1,10 +1,12 @@
 # Local database design
 
-V1 stores one kitchen in `recipe-getter.db` on the device. Recipes, current stock and pantry defaults share one ingredient catalogue. Quick selection is temporary and has no table. Accounts, cloud synchronization, cooking history and automatic stock deductions are outside this design.
+The app stores one kitchen in `recipe-getter.db` on the device. Recipes, current stock and pantry defaults share one ingredient catalogue. Quick selection is temporary and has no table. [Local cooking history](personalization-data.md) supports optional, confirmed deductions. Accounts and cloud synchronization remain outside this design.
 
 The schema is defined in [migrations.ts](../src/database/migrations.ts). The [domain models](../src/domain/models.ts) use camelCase fields and booleans. [Repositories](../src/repositories/) translate between these models and SQLite.
 
-## Entity relationships
+## Core kitchen relationships
+
+The diagram covers the six core kitchen tables. The [personalization relationships](personalization-data.md#database-relationships) cover the history, deduction and preference tables.
 
 ```mermaid
 erDiagram
@@ -39,6 +41,7 @@ erDiagram
         INTEGER ingredient_id PK, FK
         REAL quantity
         TEXT unit
+        TEXT revision
     }
     pantry_staples {
         INTEGER ingredient_id PK, FK
@@ -83,14 +86,15 @@ PK denotes the primary key, FK a foreign key and UK an alternate unique key. An 
 | `recipe_ingredients.recipe_id` | INTEGER | Recipe owning this line. |
 | `recipe_ingredients.ingredient_id` | INTEGER | Ingredient required for this recipe. |
 | `recipe_ingredients.quantity` | REAL | Finite amount strictly greater than zero for one preparation. |
-| `recipe_ingredients.unit` | TEXT | Required, exactly one of `g`, `kg`, `ml`, `L`, `count`. |
+| `recipe_ingredients.unit` | TEXT | Required, exactly one of `g`, `kg`, `ml`, `L`, `count`, `cup`, `tbsp`, `tsp`, `pinch`. |
 | `inventory.ingredient_id` | INTEGER | Ingredient whose stock is recorded. |
 | `inventory.quantity` | REAL | Unknown if NULL. Otherwise finite and at least zero. |
 | `inventory.unit` | TEXT | Same permitted values as recipe units. May be NULL for a known quantity and must be NULL for an unknown quantity. |
+| `inventory.revision` | TEXT | Local change identifier assigned by triggers. Pre-upgrade rows start with NULL until their first edit. |
 | `pantry_staples.ingredient_id` | INTEGER | Ingredient with a pantry preference. |
 | `pantry_staples.enabled` | INTEGER | 1 enables default availability, 0 retains a disabled preference. Defaults to 1. This flag supplies no quantity. |
 
-All six tables use [SQLite STRICT typing](https://www.sqlite.org/stricttables.html). The three tables keyed by parent identifiers use `WITHOUT ROWID` so their primary keys must be supplied. The real-number upper bound in the migration is the largest finite double. The repositories reject non-finite input before binding, including NaN that could otherwise be represented as NULL.
+All six core tables use [SQLite STRICT typing](https://www.sqlite.org/stricttables.html). The three core tables keyed by parent identifiers use `WITHOUT ROWID` so their primary keys must be supplied. The real-number upper bound in the migration is the largest finite double. The repositories reject non-finite input before binding, including NaN that could otherwise be represented as NULL.
 
 ### Names and amounts
 
@@ -105,10 +109,10 @@ An absent inventory row means no stock entry. A row with NULL quantity means pre
 | Action | Result |
 | --- | --- |
 | Delete an assigned category | RESTRICT. Reassign or delete the recipes first. |
-| Delete a recipe | CASCADE removes only its ingredient lines. Shared ingredients, other recipes, inventory and pantry preferences survive. |
+| Delete a recipe | Remove its lines, favourite and any feedback targeting it. Historical cooking snapshots, shared ingredients, other recipes, stock and staples survive. |
 | Delete a referenced ingredient | RESTRICT on all three references, including disabled staples. Edit the recipes and remove stock and preferences first. |
 | Remove a stock row or pantry setting | The ingredient and its other relationships survive. |
-| Change a referenced primary key | ON UPDATE CASCADE propagates the key to every dependent row. Routine edits leave IDs unchanged. |
+| Change a referenced primary key | Core references use ON UPDATE CASCADE. Feedback membership restricts recipe ID changes. Historical identifiers are immutable snapshots. Routine edits leave IDs unchanged. |
 
 The category index supports filtered recipe lists. The composite primary key supports ingredient lookups by recipe. A reverse index on `recipe_ingredients.ingredient_id` supports references from the ingredient side. The other foreign keys already have primary-key indexes.
 
@@ -137,12 +141,30 @@ The [root layout](../src/app/_layout.tsx) supplies [Expo SQLiteProvider](https:/
 | --- | --- |
 | 0 → 1 | Create categories, recipes, ingredients, recipe lines, inventory and indexes. Seed Base, Meat Dish and Veggie Dish. |
 | 1 → 2 | Add pantry settings. Reuse matching ingredients and seed enabled entries for salt, black pepper, sugar, cooking oil, cumin, turmeric and paprika. Leave inventory untouched. |
+| 2 → 3 | Preserve recipes and ingredient lines while switching recipe IDs to AUTOINCREMENT. Add history, favourites and feedback in the [personalization migration](../src/database/personalizationMigration.ts). |
+| 3 → 4 | [Expand unit constraints](../src/database/cookingUnitsMigration.ts) on recipe lines and inventory. Copy amounts and IDs unchanged, restore the ingredient index and verify foreign keys. |
+| 4 → 5 | [Add confirmed deductions](../src/database/deductionMigration.ts), a unique cooking request ID and stock revisions. Existing events and stock remain intact. |
+| 5 → 6 | Add an optional photo row per recipe. Existing recipes start without photos. |
 
 The runner reads `PRAGMA user_version` under a write lock. It applies only pending steps and advances the version inside the same transaction. A failure rolls back all pending schema changes, data and version updates. Reopening the current version never reseeds deleted items, changes disabled settings or replaces user rows. Unknown newer versions and conflicting unversioned schemas fail without an automatic reset. Append migrations in order and never edit an already released migration.
+
+### Cooking and stock
+
+Each confirmation receives a local request ID. A unique index prevents repeated submissions from creating two events. [Cooking history](../src/repositories/cookingHistory.ts) writes the event, dish snapshots and any [deductions](../src/repositories/deductions.ts) in one immediate transaction. A fresh read of the recipe lines and stock must agree with the preview. A mismatch requires review. Any failure rolls back the entire operation.
+
+`cooking_deductions` stores one row per event and deducted ingredient, including the actual amount and unit, the before and after balances, the original stock unit and the resulting stock revision. Inventory insert and update triggers assign fresh revisions. The ingredient ID is a snapshot so deleting stock cannot erase the evidence needed to detect a conflict. Deleting an event cascades to its deduction rows without writing to inventory.
+
+## Recipe photos
+
+[Photo storage](../src/repositories/photos.ts) keeps compressed JPEGs local. Native installations use a generated key in SQLite and an app-owned file in the documents directory. Replacement writes a fresh copy before committing. Cleanup checks for references before removing an old or rolled-back copy. A crash or file error can leave an unused file. The original library image is never a cleanup target.
+
+Web stores the JPEG in the recipe photo row, subject to browser storage limits and clearing site data. The temporary demo database holds its own photos in memory. Missing or unreadable images fall back to category icons.
 
 ## Repository boundaries and trade-offs
 
 - Pass the initialized Expo connection from `useSQLiteContext()` into the repository functions. Categories and ingredients expose create, get, list, rename and remove. Ingredients also support normalized lookup. Stock and pantry settings expose create, get, list, update and remove by ingredient ID.
+- Inventory `saveByName` and pantry `addByName` resolve or create a normalized ingredient and write its relationship in one transaction. Changing a stock name updates only `inventory.ingredient_id`. A duplicate or failed edit rolls back the entire write. Removing a stock entry leaves the catalogue, recipes and staples intact.
+- Default staples can be disabled. The pantry repository restricts removal to custom staples. The [protected names](../src/domain/kitchen.ts) match the version 2 seeds because ingredient IDs can differ across kitchens. Existing disabled or previously removed settings are preserved. A database test checks that the protected names match a newly initialized kitchen.
 - Recipes expose create, get, list, update and remove. Lists return summaries and optionally filter by category. A detail read includes lines in ingredient ID order. Editing replaces the complete line set within the same transaction. There is no independent operation that can delete a recipe’s final line.
 - Values are bound to SQL parameters. Schema statements are fixed. The version pragma uses an internal migration number. A failed constraint rejects the operation. Missing reads return NULL and a mutation that matches no editable row returns false.
 - The [connection helper](../src/database/connection.ts) serializes operations per connection. A read cannot see partially replaced lines and a concurrent write cannot accidentally join another write’s transaction. Inside a queued operation use that connection directly. Nesting another queued repository call would wait on itself. This trades parallelism for predictable behaviour in a single household profile.
@@ -155,5 +177,5 @@ Use the Node version in `.nvmrc`. Run `npm test -- --selectProjects SQLite` for 
 | Environment | What it verifies |
 | --- | --- |
 | Real SQLite via Node’s `node:sqlite` | [The test adapter](../tests/database/nodeDatabase.ts) maps Expo method signatures to real prepared statements. Production migrations, transactions and repositories execute against isolated in-memory databases and a temporary on-disk file. The adapter starts with foreign keys disabled. |
-| iOS and Android Jest navigation presets | The native SQLite provider is mocked. These tests cover tab behaviour only. |
+| iOS and Android Jest presets | The native SQLite context is replaced with the Node adapter. Tests exercise navigation, recipes, categories, inventory and pantry screens against SQLite. Selected failures and native alerts are simulated. |
 | Physical device | Native module loading, app restarts and the device’s database file require a device run. A JavaScript bundle export alone cannot verify them. |

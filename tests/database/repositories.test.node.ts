@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, test } from '@jest/globals';
 
 import { initializeDatabase } from '@/database/migrations';
-import type { RecipeInput, Unit } from '@/domain/models';
+import { type RecipeInput, units } from '@/domain/models';
 import { categories } from '@/repositories/categories';
 import { ingredients } from '@/repositories/ingredients';
 import { inventory } from '@/repositories/inventory';
@@ -113,9 +113,8 @@ test('editing a recipe replaces its lines and optional instructions atomically',
   expect(await recipes.list(db)).toEqual([]);
 });
 
-const units: Unit[] = ['g', 'kg', 'ml', 'L', 'count'];
 test.each(units)('round trips the exact unit %s on both kinds of amounts', async (unit) => {
-  const item = { ingredientId, quantity: 1, unit };
+  const item = { ingredientId, quantity: 1.25, unit };
   await inventory.create(db, item);
   const id = await recipes.create(db, { ...recipe, ingredients: [item] });
   expect(await inventory.get(db, ingredientId)).toEqual(item);

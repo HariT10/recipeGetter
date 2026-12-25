@@ -1,5 +1,9 @@
+export function normalizeSpacing(value: string): string {
+  return value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+}
+
 export function cleanName(value: string): string {
-  const name = value.normalize('NFKC').trim().replace(/\s+/gu, ' ');
+  const name = normalizeSpacing(value);
   if (!name || name.includes('\0')) {
     throw new Error('A non-empty name without null characters is required.');
   }
@@ -8,6 +12,27 @@ export function cleanName(value: string): string {
 
 export function normalizeIngredientName(value: string): string {
   return cleanName(value).toLowerCase();
+}
+
+// Accept a single decimal point or decimal comma from a mobile keypad.
+export function parseDecimal(value: string): number | null {
+  const text = value.trim().replace(',', '.');
+  if (!/^(?:\d+\.?\d*|\.\d+)$/.test(text)) return null;
+  const number = Number(text);
+  // An amount too small for SQLite REAL must not become a known zero.
+  if (number === 0 && /[1-9]/.test(text)) return null;
+  return Number.isFinite(number) ? number : null;
+}
+
+// Non-negative quantities must reopen as editable decimals, even when
+// Number.toString() uses exponent notation. Keep the same significant digits.
+export function quantityText(value: number): string {
+  const [coefficient, exponent] = String(value).split('e');
+  if (!exponent) return coefficient;
+  const digits = coefficient.replace('.', '');
+  const point = 1 + Number(exponent);
+  if (point <= 0) return '0.' + '0'.repeat(-point) + digits;
+  return digits.padEnd(point, '0');
 }
 
 export function validateQuantity(quantity: number, source: 'inventory' | 'recipe'): void {

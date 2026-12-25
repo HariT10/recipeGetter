@@ -1,4 +1,7 @@
 import { transaction, type Database } from './connection';
+import { addCookingUnits } from './cookingUnitsMigration';
+import { addDeductions } from './deductionMigration';
+import { addPersonalization } from './personalizationMigration';
 
 export const databaseName = 'recipe-getter.db';
 
@@ -66,8 +69,18 @@ async function addPantryStaples(db: Database) {
   }
 }
 
+async function addRecipePhotos(db: Database) {
+  await db.execAsync(`
+    CREATE TABLE recipe_photos (
+      recipe_id INTEGER PRIMARY KEY REFERENCES recipes(id) ON DELETE CASCADE ON UPDATE CASCADE,
+      file_key TEXT NOT NULL UNIQUE,
+      jpeg TEXT
+    ) STRICT;
+  `);
+}
+
 // Append new versions. Never reorder or rerun previously applied migrations.
-export const migrations = [createKitchen, addPantryStaples] as const;
+export const migrations = [createKitchen, addPantryStaples, addPersonalization, addCookingUnits, addDeductions, addRecipePhotos] as const;
 
 export async function initializeDatabase(db: Database): Promise<void> {
   // Foreign keys must be enabled on this connection before BEGIN.

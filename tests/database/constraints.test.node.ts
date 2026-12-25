@@ -63,8 +63,10 @@ test.each([-1, -0.01, Infinity, 'lots'])('SQLite rejects inventory quantity %p',
 test('units are constrained and an unknown stock amount has no unit', async () => {
   await expect(db.runAsync("UPDATE recipe_ingredients SET unit = 'cups'")).rejects.toThrow(/check/i);
   await expect(db.runAsync('UPDATE recipe_ingredients SET unit = NULL')).rejects.toThrow(/not null/i);
-  await expect(db.runAsync("INSERT INTO inventory VALUES (?, NULL, 'ml')", ingredientId)).rejects.toThrow(/check/i);
-  await expect(db.runAsync("INSERT INTO inventory VALUES (?, 1, 'litre')", ingredientId)).rejects.toThrow(/check/i);
+  await expect(db.runAsync("INSERT INTO inventory (ingredient_id, quantity, unit) VALUES (?, NULL, 'ml')", ingredientId))
+    .rejects.toThrow(/check/i);
+  await expect(db.runAsync("INSERT INTO inventory (ingredient_id, quantity, unit) VALUES (?, 1, 'litre')", ingredientId))
+    .rejects.toThrow(/check/i);
   await expect(inventory.create(db, { ingredientId, quantity: NaN, unit: null })).rejects.toThrow(/finite/i);
 });
 

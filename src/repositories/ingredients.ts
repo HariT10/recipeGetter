@@ -2,6 +2,17 @@ import { type Database, withConnection } from '@/database/connection';
 import type { Ingredient } from '@/domain/models';
 import { normalizeIngredientName } from '@/domain/validation';
 
+// The caller holds the write transaction. Do not enqueue a nested repository call.
+export async function resolveIngredientInTransaction(db: Database, name: string) {
+  const normalized = normalizeIngredientName(name);
+  const existing = await db.getFirstAsync<{ id: number }>(
+    'SELECT id FROM ingredients WHERE name = ?', normalized,
+  );
+  if (existing) return existing.id;
+  const result = await db.runAsync('INSERT INTO ingredients (name) VALUES (?)', normalized);
+  return result.lastInsertRowId;
+}
+
 export const ingredients = {
   create(db: Database, name: string) {
     return withConnection(db, async () => {

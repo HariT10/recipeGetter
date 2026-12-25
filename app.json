@@ -6,12 +6,17 @@
     "scheme": "recipegetter",
     "platforms": [
       "ios",
-      "android"
+      "android", "web"
     ],
     "userInterfaceStyle": "light",
     "plugins": [
       "expo-router",
       "expo-sqlite",
+      ["expo-image-picker", {
+        "cameraPermission": "Take an optional photo of your recipe.",
+        "photosPermission": "Choose a photo for your recipe.",
+        "microphonePermission": false
+      }],
       "expo-asset",
       "expo-font"
     ],

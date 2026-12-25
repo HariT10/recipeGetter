@@ -1,12 +1,12 @@
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
+import { Icon, type SymbolName } from '@/components/Controls';
 import { colors, spacing, typography } from '@/theme/tokens';
 
 type PlaceholderScreenProps = {
   title: string;
-  symbol: SymbolViewProps['name'];
+  symbol: SymbolName;
   description: string;
 };
 
@@ -19,7 +19,7 @@ export function PlaceholderScreen({ title, symbol, description }: PlaceholderScr
           accessibilityElementsHidden
           importantForAccessibility="no-hide-descendants"
         >
-          <SymbolView name={symbol} size={44} tintColor={colors.accent} />
+          <Icon name={symbol} size={44} color={colors.primary} />
         </View>
         <Text accessibilityRole="header" style={styles.heading}>
           {title}
@@ -45,7 +45,7 @@ const styles = StyleSheet.create({
   icon: {
     alignItems: 'center',
     justifyContent: 'center',
-    backgroundColor: colors.accentSoft,
+    backgroundColor: colors.secondary,
     width: 96,
     height: 96,
     borderRadius: 48,

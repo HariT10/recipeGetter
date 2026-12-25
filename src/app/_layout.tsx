@@ -1,44 +1,28 @@
-import { Tabs, type TabsScreenOptions } from 'expo-router/js-tabs';
+import { Stack } from 'expo-router';
 import { SQLiteProvider } from 'expo-sqlite';
 import { StatusBar } from 'expo-status-bar';
-import { SymbolView, type SymbolViewProps } from 'expo-symbols';
-import { Platform } from 'react-native';
 
+import { Kitchen } from '@/components/Demo';
 import { databaseName, initializeDatabase } from '@/database/migrations';
-import { colors, typography } from '@/theme/tokens';
+import { colors } from '@/theme/tokens';
 
-function tabOptions(title: string, symbol: SymbolViewProps['name']): TabsScreenOptions {
-  return {
-    title,
-    // Preserve the tab position announced by Expo Router on iOS.
-    tabBarAccessibilityLabel: Platform.OS === 'android' ? title : undefined,
-    tabBarIcon: ({ color, size }) => <SymbolView name={symbol} tintColor={color} size={size} />,
-  };
-}
+export const unstable_settings = { anchor: '(tabs)' };
 
 export default function RootLayout() {
   return (
     <SQLiteProvider databaseName={databaseName} onInit={initializeDatabase}>
       <StatusBar style="dark" />
-      <Tabs
-        screenOptions={{
-          headerShown: false,
-          tabBarActiveTintColor: colors.accent,
-          tabBarInactiveTintColor: colors.muted,
-          tabBarLabelStyle: typography.tab,
-          tabBarStyle: { backgroundColor: colors.surface, borderTopColor: colors.divider },
-        }}
-      >
-        <Tabs.Screen name="index" options={tabOptions('Home', { ios: 'house', android: 'home' })} />
-        <Tabs.Screen
-          name="kitchen"
-          options={tabOptions('My Kitchen', { ios: 'refrigerator', android: 'kitchen' })}
-        />
-        <Tabs.Screen
-          name="recipes"
-          options={tabOptions('Recipes', { ios: 'book', android: 'menu_book' })}
-        />
-      </Tabs>
+      <Kitchen>
+        <Stack screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.canvas } }}>
+          <Stack.Screen name="(tabs)" />
+          <Stack.Screen name="inventory-form" />
+          <Stack.Screen name="pantry" />
+          <Stack.Screen name="recipe/[id]" />
+          <Stack.Screen name="recipe-form" />
+          <Stack.Screen name="categories" />
+          <Stack.Screen name="history" />
+        </Stack>
+      </Kitchen>
     </SQLiteProvider>
   );
 }
