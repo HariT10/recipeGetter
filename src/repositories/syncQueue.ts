@@ -16,7 +16,8 @@ interface Command extends Attempt {
 }
 
 type CommandKey = Change & { generation: number; expectedVersion: number };
-type Receipt = Entity & { version: number };
+export type Receipt = Entity & { version: number };
+export type Delivery = NonNullable<Awaited<ReturnType<typeof claimNext>>>;
 
 function checkTime(value: number) {
   if (!Number.isSafeInteger(value) || value < 0) throw new Error('Invalid queue time.');
@@ -62,7 +63,7 @@ export function scheduleRetry(db: Database, account: Account, attempt: Attempt, 
 
 // Acknowledge only this attempt. More recent generations, local values,
 // tombstones and the independent pull cursor must survive its receipt.
-export function acknowledge(db: Database, account: Account, attempt: Attempt, receipts: readonly Receipt[]) {
+export function acknowledge(db: Database, account: Account, attempt: Attempt, receipts: readonly Receipt[], deferPhotos = false) {
   return accountTransaction(db, account, async profileId => {
     const pending = await db.getFirstAsync<{ sequence: number }>(
       `SELECT sequence FROM sync_outbox WHERE profile_id = ? AND operation_id = ?
@@ -71,7 +72,7 @@ export function acknowledge(db: Database, account: Account, attempt: Attempt, re
     if (!pending) return false;
     const writes = await db.getAllAsync<Entity & { expectedVersion: number }>(
       `SELECT kind, entity_key AS key, expected_version AS expectedVersion FROM sync_outbox_keys
-       WHERE sequence = ? AND action <> 'reference'`, pending.sequence,
+       WHERE sequence = ? AND action <> 'reference' AND (? = 0 OR kind <> 'photo')`, pending.sequence, Number(deferPhotos),
     );
     if (writes.length !== receipts.length) throw new Error('Incomplete receipt.');
     for (const { kind, key, expectedVersion } of writes) {
@@ -88,6 +89,10 @@ export function acknowledge(db: Database, account: Account, attempt: Attempt, re
         `UPDATE sync_outbox_keys SET predecessor = NULL, expected_version = ?
          WHERE predecessor = ? AND kind = ? AND entity_key = ?`, result.version, attempt.operationId, kind, key,
       );
+    }
+    if (deferPhotos) {
+      await db.runAsync("UPDATE sync_outbox_keys SET predecessor = NULL WHERE predecessor = ? AND kind = 'photo'",
+        attempt.operationId);
     }
     await db.runAsync('DELETE FROM sync_outbox WHERE sequence = ?', pending.sequence);
     return true;

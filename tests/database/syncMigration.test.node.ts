@@ -79,7 +79,7 @@ test('v7 preserves physical keys, snapshots, photo bytes, flexible lines, ML inp
   reopen();
   await expect(initializeAccountDatabase(db, { projectId: 'a', ownerId: 'b' })).rejects.toThrow(/guest/);
   await initializeDatabase(db);
-  expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: 8 });
+  expect(await db.getFirstAsync('PRAGMA user_version')).toEqual({ user_version: migrations.length });
   expect(await readKitchen()).toEqual(before);
   expect(await db.getAllAsync('PRAGMA foreign_key_check')).toEqual([]);
   expect(await db.getFirstAsync('PRAGMA integrity_check')).toEqual({ integrity_check: 'ok' });

@@ -1,6 +1,6 @@
 # Local database design
 
-The app stores the guest kitchen in `recipe-getter.db` and each [optional account](authentication.md) in its own local file. Recipes, current stock and pantry defaults share one ingredient catalogue within each kitchen. Quick selection is temporary and has no table. [Local cooking history](personalization-data.md) supports optional, confirmed deductions. Sprint 7G adds local synchronization metadata and an account-only queue. Sprint 7H selects the active database. No sync worker runs.
+The app stores the guest kitchen in `recipe-getter.db` and each [optional account](authentication.md) in its own local file. Recipes, current stock and pantry defaults share one ingredient catalogue within each kitchen. Quick selection is temporary and has no table. [Local cooking history](personalization-data.md) supports optional, confirmed deductions. Sprint 7G adds local synchronization metadata and an account-only queue. Sprint 7H selects the active database. Sprint 7J adds [foreground account sync](synchronization.md).
 
 The schema is defined in [migrations.ts](../src/database/migrations.ts). The [domain models](../src/domain/models.ts) use camelCase fields and booleans. [Repositories](../src/repositories/) translate between these models and SQLite.
 
@@ -151,6 +151,7 @@ The [account provider](../src/components/auth/AccountProvider.tsx) supplies [Exp
 | 5 → 6 | Add an optional photo row per recipe. Existing recipes start without photos. |
 | 6 → 7 | Preserve measured recipe lines and allow NULL quantities only for As needed and To taste. Matching checks presence and deductions skip these lines. |
 | 7 → 8 | [Backfill stable IDs](../src/database/syncMigration.ts), preserve snapshot identity and create a profile, entity state, cooking request registry, outbox, conflict and photo transfer tables. Existing rows form a local baseline with no queued work. |
+| 8 → 9 | [Add seed ID mappings](../src/database/cloudMigration.ts) and local conflict drafts for accounts. Guest and demo data remain unchanged. |
 
 The runner reads `PRAGMA user_version` under a write lock. It applies only pending steps and advances the version inside the same transaction. A failure rolls back all pending schema changes, data and version updates. Reopening the current version never reseeds deleted items, changes disabled settings or replaces user rows. Unknown newer versions and conflicting unversioned schemas fail without an automatic reset. Append migrations in order and never edit an already released migration.
 
@@ -165,7 +166,7 @@ The migration adds columns in place. Expo generates UUIDv4 values locally. Uniqu
 | `cooking_requests` | Unique request, event and operation IDs survive history deletion and undo. Existing request strings are retained. Older events without one receive a UUID once. |
 | `sync_outbox` | Ordered account commands with a unique operation ID, immutable JSON payload, optional unique cooking request ID, undo deadline, attempt count, lease, next attempt time and error code. |
 | `sync_outbox_keys` | Each command's writes and references, with generations, expected versions and the preceding pending writer for each key. |
-| `sync_conflicts` | Reserved for a remote value or deletion, remote version and reason. The linked operation retains the local proposal. |
+| `sync_conflicts` | Stores the cloud snapshot, remote revision and reason for a rejected command. The linked operation retains the local proposal. |
 | `sync_photo_transfers` | Account photo and recipe IDs, file key or pinned web bytes, expected digest, direction and retry state. Transfers are inactive. |
 
 Stock and staples have distinct kinds keyed by the same ingredient UUID. Favourites use the recipe UUID. The `sync_feedback_keys` view combines the target kind with sorted member UUIDs. A meal containing one dish keeps a different key from a rating of that dish. All recipe lines belong to the complete recipe command. A stock move updates the old and new keys in one command. Recipe removal captures the photo, favourite and full rating targets before cascades run.
@@ -174,7 +175,7 @@ Stock and staples have distinct kinds keyed by the same ingredient UUID. Favouri
 
 [Queue operations](../src/repositories/syncQueue.ts) check project and owner under the write lock. The earliest command must be ready, free of conflicts and outside its undo hold. Claiming it increments its attempt count and leases it for 60 seconds. Retry preserves the ID and payload. A receipt updates versions for that attempt, fills in dependent expected versions and removes only the acknowledged command. A stale attempt cannot discard a newer edit. Strict ordering can delay unrelated work behind a blocked command. The [cloud design](cloud-architecture.md) describes future scheduling and reconciliation.
 
-Use [accountTransaction](../src/database/syncProfile.ts) and direct SQL for future incoming changes and their metadata. Only local repositories create commands, so applying accepted values cannot generate an echo. Calling a repository inside a transaction would also deadlock the serialized connection. Application edits must go through the repositories.
+Use [accountTransaction](../src/database/syncProfile.ts) and direct SQL for incoming changes and their metadata. Only local repositories create commands, so applying accepted values cannot generate an echo. Calling a repository inside a transaction would also deadlock the serialized connection. Application edits must go through the repositories.
 
 ### Cooking and stock
 

@@ -1,16 +1,16 @@
 # RecipeGetter cloud architecture
 
-Sprint 7H · SQLite v8 and optional Supabase Auth · Cloud data synchronization remains a proposal
+Sprint 7J · SQLite v9, optional Supabase Auth and [offline-first synchronization](synchronization.md)
 
 ## Implemented locally
 
-The app opens the original guest kitchen or restores a previously signed-in account. [Authentication](authentication.md) is optional. The app makes no sync requests and starts no worker. [SQLite v8](database-design.md#local-synchronization-in-v8) keeps existing records as a baseline and never schedules a guest upload. The in-memory demo has no pending operations or photo transfers.
+The app opens the original guest kitchen or restores a previously signed-in account. [Authentication](authentication.md) is optional. A signed-in account runs a foreground worker using [private PostgreSQL tables and authenticated RPCs](supabase-database.md). [SQLite v8](database-design.md#local-synchronization-in-v8) keeps existing records as a baseline and never schedules a guest upload. The in-memory demo has no pending operations or photo transfers.
 
-Each confirmed account uses [initializeAccountDatabase](../src/database/migrations.ts) with a separate file and a project and owner pair. Reopening requires the same binding. The binding guards against mixing profiles and assumes a trusted caller. Server access control and explicit guest import are future work.
+Each confirmed account uses [initializeAccountDatabase](../src/database/migrations.ts) with a separate file and a project and owner pair. Reopening requires the same binding. The binding guards against mixing profiles and assumes a trusted caller. The PostgreSQL migrations provide owner-scoped keys, RLS and private transaction helpers. Explicit guest import remains future work.
 
-Account repository writes include the [outbox](../src/repositories/syncChanges.ts) in the same immediate transaction. Commands contain UUID references, decimal strings, original event or rating times and the affected generations. The local [queue API](../src/repositories/syncQueue.ts) leases one command at a time in sequence order. After interruption it can return the same bytes and operation ID. Acknowledgement validates the attempt and versions without advancing the pull cursor. Future incoming writes use direct SQL inside [accountTransaction](../src/database/syncProfile.ts) to avoid re-enqueuing changes.
+Account repository writes include the [outbox](../src/repositories/syncChanges.ts) in the same immediate transaction. Commands contain UUID references, decimal strings, original event or rating times and the affected generations. The local [queue API](../src/repositories/syncQueue.ts) leases one command at a time in sequence order. After interruption it can return the same bytes and operation ID. Acknowledgement validates the attempt and versions without advancing the pull cursor. Incoming writes use direct SQL inside [accountTransaction](../src/database/syncProfile.ts) to avoid re-enqueuing changes.
 
-The queue currently waits behind a held, failed or conflicted head operation. That keeps later stock writes behind the cooking undo deadline. A future worker can schedule independent commands around a conflict after checking dependencies. Photo transfers and conflicts have local storage only. The server contract, receipt reconciliation, retry policy, conflict resolution and transfer cleanup remain unimplemented. The recommendations below describe the target architecture.
+The queue currently waits behind a held, failed or conflicted head operation. That keeps later stock writes behind the cooking undo deadline. The worker pushes queued commands against their original base versions before pulling a consistent delta. A rejected command pauses the queue for review in Settings. The [implementation notes and two-device checklist](synchronization.md) describe shipped behavior. The target design below also covers future enhancements such as staged imports, photo storage and more granular scheduling.
 
 ## Recommendation
 

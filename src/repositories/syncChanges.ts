@@ -31,6 +31,15 @@ interface Operation {
   localOnly?: boolean;
 }
 
+// Wake the profile's debounced worker. Its next read queues behind this
+// transaction on the same connection, so it only sees committed commands.
+const listeners = new WeakMap<Database, () => void>();
+
+export function onQueued(db: Database, notify: () => void) {
+  listeners.set(db, notify);
+  return () => listeners.delete(db);
+}
+
 // Only local repository writes call this. Migrations, receipt handling and
 // incoming SQL have no enqueue trigger or process-wide suppression flag.
 export async function trackOperation(
@@ -76,4 +85,5 @@ export async function trackOperation(
     );
     if (!inserted.changes) throw new Error('Missing sync state.');
   }
+  listeners.get(db)?.();
 }

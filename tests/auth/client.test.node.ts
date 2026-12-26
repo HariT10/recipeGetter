@@ -3,6 +3,7 @@ import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { createAuthClients, type AuthClients } from '@/auth/client';
 import { authentication, watchIdentity } from '@/auth/service';
 import type { Identity } from '@/auth/session';
+import { AccessDenied, SessionChanged, transport as syncTransport, Unavailable } from '@/sync/protocol';
 
 const mockStore = new Map<string, string>();
 jest.mock('@/auth/sessionStorage', () => ({
@@ -36,7 +37,7 @@ const reply = (value: unknown, status = 200) => new Response(JSON.stringify(valu
 let clients: AuthClients;
 let auth: ReturnType<typeof authentication>;
 const requests: string[] = [];
-let respond: (path: string, body: Record<string, unknown>) => Response;
+let respond: (path: string, body: Record<string, unknown>, headers: Headers) => Response;
 const transport = async (input: Parameters<typeof fetch>[0], init?: RequestInit) => {
   const url = new URL(String(input));
   const path = url.pathname.split('/').pop()!;
@@ -44,7 +45,7 @@ const transport = async (input: Parameters<typeof fetch>[0], init?: RequestInit)
   if (['signup', 'recover', 'resend'].includes(path)) {
     if (url.searchParams.get('redirect_to') !== 'recipegetter://auth/callback') return reply({}, 400);
   }
-  return respond(path, JSON.parse(String(init?.body || '{}')));
+  return respond(path, JSON.parse(String(init?.body || '{}')), new Headers(init?.headers));
 };
 
 async function start() {
@@ -170,4 +171,66 @@ test('an expired reset form cannot update credentials even if the SDK could refr
 test('confirmation disabled by the server still requires explicit sign-in to unlock a kitchen', async () => {
   expect(await auth.register(email, 'sample only')).toBe('confirmed');
   expect(await clients.readIdentity()).toBeNull();
+});
+
+const syncRequest = () => syncTransport(clients.client, identity, new AbortController().signal)(
+  'kitchen_pull', { p_account: id, p_cursor: 0 },
+);
+
+test('the SDK sends the restored account session on the first RPC even during initialization', async () => {
+  await auth.signIn(email, 'sample only');
+  auth.dispose();
+  const restored = await createAuthClients();
+  if (!restored) throw new Error('Missing client');
+  clients = restored;
+  auth = authentication(clients);
+  respond = (path, body, headers) => {
+    if (path !== 'kitchen_pull' || body.p_account !== id ||
+        headers.get('authorization') !== 'Bearer ' + session.access_token) return reply({}, 403);
+    return reply({ owner: id, cursor: 1 });
+  };
+  await expect(syncRequest()).resolves.toEqual({ owner: id, cursor: 1 });
+  expect(requests).toEqual(['token', 'kitchen_pull']);
+});
+
+test('a rejected JWT refreshes once and the retried RPC carries the renewed token', async () => {
+  await auth.signIn(email, 'sample only');
+  const renewed = { ...session, access_token: session.access_token + '2' };
+  respond = (path, _, headers) => {
+    if (path === 'token') return reply(renewed);
+    if (headers.get('authorization') !== 'Bearer ' + renewed.access_token) return reply({ code: 'PGRST303' }, 401);
+    return reply({ owner: id });
+  };
+  await expect(syncRequest()).resolves.toEqual({ owner: id });
+  expect(requests).toEqual(['token', 'kitchen_pull', 'token', 'kitchen_pull']);
+});
+
+test('persistent JWT rejection stops after one refresh without an RPC retry loop', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await auth.signIn(email, 'sample only');
+  respond = path => path === 'token' ? reply(session) : reply({ code: 'PGRST301' }, 401);
+  await expect(syncRequest()).rejects.toBeInstanceOf(SessionChanged);
+  expect(requests).toEqual(['token', 'kitchen_pull', 'token', 'kitchen_pull']);
+});
+
+test.each([401, 403])('SQLSTATE 42501 with HTTP %i is a permission failure and never triggers refresh', async status => {
+  const warn = jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await auth.signIn(email, 'sample only');
+  respond = () => reply({ code: '42501', message: 'untrusted message', details: email, hint: id }, status);
+  await expect(syncRequest()).rejects.toBeInstanceOf(AccessDenied);
+  expect(requests).toEqual(['token', 'kitchen_pull']);
+  expect(await clients.readIdentity()).toEqual(identity);
+  expect(warn.mock.calls).toEqual([['[Kitchen sync]', { stage: 'rpc', rpc: 'kitchen_pull', status, code: '42501' }]]);
+});
+
+test('missing session, wrong account and offline transport stay distinct', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  await expect(syncRequest()).rejects.toBeInstanceOf(SessionChanged);
+  await auth.signIn(email, 'sample only');
+  const other = syncTransport(clients.client, { ...identity, ownerId: 'different' }, new AbortController().signal);
+  await expect(other('kitchen_pull', {})).rejects.toBeInstanceOf(SessionChanged);
+  expect(requests).toEqual(['token']);
+  respond = () => { throw new Error('offline'); };
+  await expect(syncRequest()).rejects.toBeInstanceOf(Unavailable);
+  expect(await clients.readIdentity()).toEqual(identity);
 });

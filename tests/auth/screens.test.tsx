@@ -32,6 +32,16 @@ const mockExchange = jest.fn(async () => {
   return { data: { session: {}, user: { email_confirmed_at: '2026-01-01' } }, error: null };
 });
 const mockSubscription = { data: { subscription: { unsubscribe() {} } } };
+let mockSyncDenied = false;
+const mockPull = jest.fn(async (owner: string, cursor: number) => mockSyncDenied
+  ? { status: 403, error: { code: '42501' }, data: null }
+  : {
+    status: 200,
+    data: { owner, cursor: 1, changes: cursor ? [] : [
+      { version: 1, kind: 'category', key: '00000000-0000-4000-8000-000000000001', value: { name: 'Base', isDefault: true } },
+    ] },
+    error: null,
+  });
 jest.mock('expo-linking', () => ({
   ...jest.requireActual<typeof import('expo-linking')>('expo-linking'),
   createURL: (path: string) => 'exp://localhost:8081/--/' + path,
@@ -42,7 +52,10 @@ jest.mock('@/auth/client', () => ({
     readIdentity: async () => mockIdentity,
     clearLinks: async () => {},
     redirect: () => 'recipegetter://auth/callback',
-    client: { auth: {
+    client: { rpc: (_name: string, args: { p_account: string; p_cursor: number }) => ({
+      setHeader: () => ({ abortSignal: () => mockPull(args.p_account, args.p_cursor) }),
+    }), auth: {
+      getSession: async () => ({ data: { session: mockIdentity && { user: { id: mockIdentity.ownerId }, access_token: 'test' } } }),
       onAuthStateChange(listener: typeof mockNotify) { mockNotify = listener; return mockSubscription; },
       signInWithPassword: mockSignIn,
       signOut: async () => {
@@ -105,6 +118,7 @@ async function login(address: string) {
 
 beforeEach(() => {
   mockIdentity = null;
+  mockSyncDenied = false;
   mockConfigured = true;
   jest.clearAllMocks();
 });
@@ -145,6 +159,39 @@ test('guest, Alice and Bob reopen only their own SQLite data and rebuild Home st
   expect((await recipes.list(alice)).map((dish) => dish.name)).toEqual(['Alice recipe']);
   expect((await recipes.list(guest)).map((dish) => dish.name)).toEqual(['Guest recipe']);
   expect(await guest.getAllAsync('SELECT * FROM sync_outbox')).toEqual([]);
+});
+
+test('only the signed-in profile starts sync and exposes last success and manual refresh', async () => {
+  await renderRouter('src/app');
+  await screen.findByText('What are we cooking today?');
+  expect(mockPull).not.toHaveBeenCalled();
+  await login(email);
+  await waitFor(() => expect(mockPull).toHaveBeenCalledWith('alice', 0));
+  await press('Settings');
+  await screen.findByText('Up to date');
+  expect(screen.getByText(/Last successful sync/).props.children).not.toContain('Never');
+  await press('Sync Now');
+  await waitFor(() => expect(mockPull).toHaveBeenCalledWith('alice', 1));
+  await press('Sign Out');
+  await press('Settings');
+  await screen.findByText('Guest');
+  expect(screen.queryByText('Sync Now')).toBeNull();
+});
+
+test('a denied sync stays signed in and Sync Now succeeds after the database fix', async () => {
+  jest.spyOn(console, 'warn').mockImplementation(() => {});
+  mockIdentity = { ownerId: 'alice', projectId: 'test', email };
+  mockSyncDenied = true;
+  await renderRouter('src/app', { initialUrl: '/settings' });
+  await screen.findByText(/server denied sync access/);
+  expect(screen.getByText(email)).toBeTruthy();
+  expect(screen.queryByText('Waiting for sign-in')).toBeNull();
+  expect(screen.getByText(/Last successful sync.*Never/)).toBeTruthy();
+  mockSyncDenied = false;
+  await press('Sync Now');
+  await screen.findByText('Up to date');
+  expect(screen.getByText(email)).toBeTruthy();
+  expect(mockSignIn).not.toHaveBeenCalled();
 });
 
 test('a mismatched account binding closes the failed handle and reports only safe diagnostics', async () => {

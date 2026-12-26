@@ -4,6 +4,7 @@ import { ScrollView, Text, View } from 'react-native';
 
 import { AccountForm } from '@/components/auth/AccountForm';
 import { useAccount } from '@/components/auth/AccountProvider';
+import { SyncCard } from '@/components/auth/SyncCard';
 import { Action, ErrorText, Icon } from '@/components/Controls';
 import { Page, page } from '@/components/Page';
 import { authMessage, unavailable } from '@/domain/authentication';
@@ -40,8 +41,10 @@ export default function Settings() {
             <Text style={page.title}>{identity ? 'Signed in' : 'Guest'}</Text>
           </View>
           {identity && <Text selectable style={page.label}>{identity.email}</Text>}
-          <Text style={page.note}>Recipes and kitchen changes are saved only on this device.</Text>
+          <Text style={page.note}>{identity ? 'Your account kitchen syncs across devices. Photos stay on this device.'
+            : 'Recipes and kitchen changes are saved only on this device.'}</Text>
         </View>
+        {identity && <SyncCard />}
         <Text accessibilityRole="header" style={page.title}>Account management</Text>
         <View style={page.group}>
           {identity ? (

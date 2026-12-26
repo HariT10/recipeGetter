@@ -3,7 +3,7 @@ import { type SQLiteDatabase, SQLiteProvider } from 'expo-sqlite';
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { ActivityIndicator, AppState, Platform, View } from 'react-native';
 
-import { createAuthClients } from '@/auth/client';
+import { type AuthClients, createAuthClients } from '@/auth/client';
 import { type Authentication, authentication, watchIdentity } from '@/auth/service';
 import type { Identity } from '@/auth/session';
 import { Action, ErrorText } from '@/components/Controls';
@@ -13,10 +13,13 @@ import { accountFile } from '@/database/accountFile';
 import { databaseName, initializeAccountDatabase, initializeDatabase } from '@/database/migrations';
 import { colors } from '@/theme/tokens';
 
+import { SyncProvider } from './SyncProvider';
+
 interface AccountState {
   auth: Authentication | null;
   identity: Identity | null;
 }
+type Client = AuthClients['client'];
 const AccountContext = createContext<AccountState>({ auth: null, identity: null });
 export const useAccount = () => useContext(AccountContext);
 
@@ -40,7 +43,7 @@ function logKitchenFailure(stage: 'filename' | 'open' | 'initialize' | 'close', 
 export function AccountProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const navigation = useNavigationContainerRef();
-  const [account, setAccount] = useState<AccountState>();
+  const [account, setAccount] = useState<AccountState & { client?: Client }>();
 
   useEffect(() => {
     let active = true;
@@ -55,10 +58,10 @@ export function AccountProvider({ children }: { children: ReactNode }) {
       const auth = authentication(clients);
       if (!active) return auth.dispose();
       let owner = clients.initial?.ownerId;
-      setAccount({ auth, identity: clients.initial });
+      setAccount({ auth, identity: clients.initial, client: clients.client });
       const unsubscribe = watchIdentity(clients, (identity) => {
         if (!active) return;
-        setAccount({ auth, identity });
+        setAccount({ auth, identity, client: clients.client });
         if (owner !== identity?.ownerId) {
           owner = identity?.ownerId;
           // A rejected refresh can arrive before SQLite has mounted the stack.
@@ -91,14 +94,14 @@ export function AccountProvider({ children }: { children: ReactNode }) {
   const { identity } = account;
   const profileKey = identity ? JSON.stringify([identity.projectId, identity.ownerId]) : 'guest';
   return (
-    <AccountContext.Provider value={account}>
+    <AccountContext.Provider value={{ identity, auth: account.auth }}>
       {/* Replace every consumer, including demo state, drafts and Home's ML ranker. */}
-      <ProfileKitchen key={profileKey}>{children}</ProfileKitchen>
+      <ProfileKitchen key={profileKey} client={account.client}>{children}</ProfileKitchen>
     </AccountContext.Provider>
   );
 }
 
-function ProfileKitchen({ children }: { children: ReactNode }) {
+function ProfileKitchen({ children, client }: { children: ReactNode; client?: Client }) {
   const { identity, auth } = useAccount();
   const [file, setFile] = useState(identity ? null : databaseName);
   const [failed, setFailed] = useState(false);
@@ -149,7 +152,11 @@ function ProfileKitchen({ children }: { children: ReactNode }) {
       logKitchenFailure(stage.current, file, error);
       setFailed(true);
     })}>
-      <Kitchen>{children}</Kitchen>
+      {binding && client ? (
+        <SyncProvider account={binding} client={client}>
+          <Kitchen>{children}</Kitchen>
+        </SyncProvider>
+      ) : <Kitchen>{children}</Kitchen>}
     </SQLiteProvider>
   );
 }

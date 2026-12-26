@@ -1,3 +1,4 @@
+import { addCloudSync } from './cloudMigration';
 import { transaction, type Database } from './connection';
 import { addCookingUnits } from './cookingUnitsMigration';
 import { addDeductions } from './deductionMigration';
@@ -104,7 +105,7 @@ async function addFlexibleAmounts(db: Database) {
 // Append new versions. Never reorder or rerun previously applied migrations.
 export const migrations = [
   createKitchen, addPantryStaples, addPersonalization, addCookingUnits, addDeductions,
-  addRecipePhotos, addFlexibleAmounts, addSynchronization,
+  addRecipePhotos, addFlexibleAmounts, addSynchronization, addCloudSync,
 ] as const;
 
 export function initializeDatabase(db: Database) {
