@@ -1,6 +1,6 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { Alert, Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Keyboard, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Action, Field, Icon } from '@/components/Controls';
 import { LoadState, Page, page } from '@/components/Page';
@@ -11,6 +11,7 @@ import { useFormScroll } from '@/hooks/useFormScroll';
 import { useRecipeLibrary } from '@/hooks/useRecipeData';
 import { categories } from '@/repositories/categories';
 import { colors, spacing } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 export default function CategoriesScreen() {
   const db = useSQLiteContext();
@@ -32,7 +33,7 @@ export default function CategoriesScreen() {
 
   function edit(category?: Category) {
     if (!dirty) return start(category);
-    Alert.alert('Discard changes?', 'Your category name hasn’t been saved.', [
+    showAlert('Discard changes?', 'Your category name hasn’t been saved.', [
       { text: 'Keep editing', style: 'cancel' },
       { text: 'Discard', style: 'destructive', onPress: () => start(category) },
     ]);
@@ -64,10 +65,10 @@ export default function CategoriesScreen() {
 
   function confirmDelete(category: Category, count: number) {
     if (count > 0) {
-      Alert.alert('Category in use', `Move ${count === 1 ? 'the recipe' : `all ${count} recipes`} in “${category.name}” to another category before deleting it.`);
+      showAlert('Category in use', `Move ${count === 1 ? 'the recipe' : `all ${count} recipes`} in “${category.name}” to another category before deleting it.`);
       return;
     }
-    Alert.alert('Delete category?', `Remove “${category.name}” from your categories?`, [
+    showAlert('Delete category?', `Remove “${category.name}” from your categories?`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
@@ -75,9 +76,9 @@ export default function CategoriesScreen() {
           setBusy(true);
           try {
             if (await categories.remove(db, category.id)) retry();
-            else Alert.alert('This category can’t be deleted.');
+            else showAlert('This category can’t be deleted.');
           } catch {
-            Alert.alert('Couldn’t delete category', 'Check that no recipes use it and try again.');
+            showAlert('Couldn’t delete category', 'Check that no recipes use it and try again.');
           } finally {
             setBusy(false);
           }

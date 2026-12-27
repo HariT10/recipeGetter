@@ -1,6 +1,6 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
-import { Alert, FlatList, StyleSheet, Text, View } from 'react-native';
+import { FlatList, StyleSheet, Text, View } from 'react-native';
 
 import { Action, Icon } from '@/components/Controls';
 import { LoadState, Page, page } from '@/components/Page';
@@ -9,6 +9,7 @@ import type { CookingEvent } from '@/domain/personalization';
 import { useFocusedData } from '@/hooks/useFocusedData';
 import { cookingHistory } from '@/repositories/cookingHistory';
 import { colors, spacing, typography } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 const sources = { recipe: 'Recipes', kitchen: 'My Kitchen', quick: 'Quick Select' };
 
@@ -19,7 +20,7 @@ export default function CookingHistoryScreen() {
 
   function confirmRemoval(event: CookingEvent) {
     const names = event.dishes.map((dish) => dish.name).join(', ');
-    Alert.alert('Delete history entry?', `Remove “${names}” from cooking history? Saved recipes will stay in your cookbook.`, [
+    showAlert('Delete history entry?', `Remove “${names}” from cooking history? Saved recipes will stay in your cookbook.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Delete', style: 'destructive',
@@ -29,7 +30,7 @@ export default function CookingHistoryScreen() {
             await cookingHistory.remove(db, event.id);
             await retry();
           } catch {
-            Alert.alert('Couldn’t delete this entry', 'Please try again.');
+            showAlert('Couldn’t delete this entry', 'Please try again.');
           } finally {
             setBusy(false);
           }

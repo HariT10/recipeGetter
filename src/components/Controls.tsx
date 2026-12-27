@@ -12,7 +12,7 @@ export function Icon({ name, color = colors.primary, size = sizes.icon }: {
   size?: number;
 }) {
   return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+    <View aria-hidden accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
       <MaterialCommunityIcons name={name} size={size} color={color} />
     </View>
   );
@@ -142,7 +142,7 @@ const styles = StyleSheet.create({
   chipLabel: { ...typography.chip, color: colors.primary, flexShrink: 1 },
   selected: { backgroundColor: colors.primary, borderColor: colors.primary },
   selectedText: { color: colors.surface },
-  field: { gap: spacing.tiny, flexShrink: 1 },
+  field: { gap: spacing.tiny, flexShrink: 1, minWidth: 0 },
   inputBox: {
     flexDirection: 'row', alignItems: 'center', gap: spacing.small,
     paddingHorizontal: spacing.compact, backgroundColor: colors.surface,
@@ -151,7 +151,7 @@ const styles = StyleSheet.create({
   focus: { borderColor: colors.primary },
   invalid: { borderColor: colors.danger },
   input: {
-    ...typography.input, color: colors.ink, minHeight: sizes.touch, flex: 1,
+    ...typography.input, color: colors.ink, minHeight: sizes.touch, minWidth: 0, flex: 1,
     paddingVertical: spacing.compact, paddingHorizontal: 0,
   },
   multiline: { minHeight: 144, maxHeight: 220, textAlignVertical: 'top' },

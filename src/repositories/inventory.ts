@@ -67,7 +67,10 @@ export const inventory = {
         'SELECT ingredient_id AS ingredientId, quantity, unit FROM inventory WHERE ingredient_id = ?', ingredientId,
       );
       if (!item || item.quantity === null) return false;
-      return updateStock(db, { ...item, quantity: adjustedQuantity(item, direction) }, ingredientId);
+      const quantity = adjustedQuantity(item, direction);
+      // A no-op must not invalidate a cooking undo or queue a stock change.
+      if (quantity === item.quantity) return true;
+      return updateStock(db, { ...item, quantity }, ingredientId);
     });
   },
 

@@ -2,7 +2,7 @@ import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useCallback, useState } from 'react';
 import {
-  Alert, FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View,
+  FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -12,6 +12,7 @@ import { describeStock, filterStock, type Stock } from '@/domain/kitchen';
 import { useInventoryData } from '@/hooks/useKitchenData';
 import { inventory } from '@/repositories/inventory';
 import { colors, radius, sizes, spacing, typography } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 export default function KitchenScreen() {
   const router = useRouter();
@@ -73,11 +74,7 @@ export default function KitchenScreen() {
         setBusy(false);
       }
     }
-    if (Platform.OS === 'web') {
-      if (window.confirm(message)) void remove();
-      return;
-    }
-    Alert.alert('Remove ingredient?', message, [
+    showAlert('Remove ingredient?', message, [
       { text: 'Cancel', style: 'cancel' },
       { text: 'Remove', style: 'destructive', onPress: remove },
     ]);

@@ -234,3 +234,50 @@ test('missing session, wrong account and offline transport stay distinct', async
   await expect(syncRequest()).rejects.toBeInstanceOf(Unavailable);
   expect(await clients.readIdentity()).toEqual(identity);
 });
+
+test('a stalled session lookup times out and its late result cannot send a request', async () => {
+  await auth.signIn(email, 'sample only');
+  const current = await clients.client.auth.getSession();
+  let release!: (result: typeof current) => void;
+  jest.spyOn(clients.client.auth, 'getSession').mockReturnValueOnce(new Promise(resolve => { release = resolve; }));
+  jest.useFakeTimers();
+  try {
+    const result = expect(syncRequest()).rejects.toBeInstanceOf(Unavailable);
+    jest.advanceTimersByTime(25_001);
+    await result;
+    release(current);
+    await jest.advanceTimersByTimeAsync(0);
+    expect(requests).toEqual(['token']);
+  } finally {
+    jest.useRealTimers();
+  }
+});
+
+test('changing accounts immediately cancels a stalled lookup and prevents a late push', async () => {
+  await auth.signIn(email, 'sample only');
+  const controller = new AbortController();
+  jest.spyOn(clients.client.auth, 'getSession').mockReturnValueOnce(new Promise(() => {}));
+  const request = syncTransport(clients.client, identity, controller.signal)('kitchen_push', {});
+  controller.abort();
+  await expect(request).rejects.toBeInstanceOf(SessionChanged);
+  expect(requests).toEqual(['token']);
+});
+
+test('an unresponsive HTTP request releases sync at the deadline and leaves the account ready to retry', async () => {
+  await auth.signIn(email, 'sample only');
+  const fetch = jest.mocked(globalThis.fetch);
+  fetch.mockImplementationOnce(() => new Promise(() => {}));
+  jest.useFakeTimers();
+  try {
+    const result = expect(syncRequest()).rejects.toBeInstanceOf(Unavailable);
+    await jest.advanceTimersByTimeAsync(25_001);
+    await result;
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(fetch.mock.lastCall?.[1]?.signal?.aborted).toBe(true);
+  } finally {
+    jest.useRealTimers();
+  }
+  expect(await clients.readIdentity()).toEqual(identity);
+  respond = () => reply({ owner: id, cursor: 1 });
+  await expect(syncRequest()).resolves.toEqual({ owner: id, cursor: 1 });
+});

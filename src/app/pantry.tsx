@@ -1,6 +1,6 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { Alert, Keyboard, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
+import { Keyboard, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native';
 
 import { Action, ErrorText, SuccessText } from '@/components/Controls';
 import { IngredientNameField } from '@/components/IngredientNameField';
@@ -11,6 +11,7 @@ import { useFormScroll } from '@/hooks/useFormScroll';
 import { usePantryData } from '@/hooks/useKitchenData';
 import { pantryStaples } from '@/repositories/pantryStaples';
 import { colors, sizes, spacing } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 export default function PantryScreen() {
   const db = useSQLiteContext();
@@ -69,7 +70,7 @@ export default function PantryScreen() {
   }
 
   function confirmRemoval(item: Staple) {
-    Alert.alert('Remove staple?', `Remove “${item.name}” from pantry staples? Your inventory and recipes will stay the same.`, [
+    showAlert('Remove staple?', `Remove “${item.name}” from pantry staples? Your inventory and recipes will stay the same.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Remove', style: 'destructive',

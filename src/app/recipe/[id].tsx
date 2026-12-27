@@ -1,7 +1,7 @@
 import { useLocalSearchParams, usePreventRemove, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 
 import { Action, CategoryTag, ErrorText, Icon } from '@/components/Controls';
 import { LoadState, Page, page } from '@/components/Page';
@@ -12,6 +12,7 @@ import { useFavourites } from '@/hooks/usePreferences';
 import { useRecipeData } from '@/hooks/useRecipeData';
 import { recipes } from '@/repositories/recipes';
 import { colors, sizes, spacing, typography } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 export default function RecipeDetails() {
   const db = useSQLiteContext();
@@ -105,11 +106,7 @@ export default function RecipeDetails() {
             icon="trash-can-outline"
             onPress={() => {
               const message = `“${recipe.name}” will be permanently deleted.`;
-              if (Platform.OS === 'web') {
-                if (window.confirm(message)) void remove();
-                return;
-              }
-              Alert.alert('Delete recipe?', message, [
+              showAlert('Delete recipe?', message, [
                 { text: 'Cancel', style: 'cancel' },
                 { text: 'Delete', style: 'destructive', onPress: remove },
               ]);

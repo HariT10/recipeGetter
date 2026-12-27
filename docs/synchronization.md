@@ -25,6 +25,7 @@ Older clients labeled every HTTP 401 or 403 as “Waiting for sign-in.” The up
 
 ## Interruptions and conflicts
 
+- Each RPC has a 25-second deadline including session lookup, refresh and any JWT retry. If a lookup finishes after cancellation, it cannot start another request. An in-flight push may have committed before a timeout, so retries reuse the original operation ID.
 - A failed network request retains the operation and schedules retry with exponential backoff and jitter capped at one minute. The 60-second lease lets another worker recover an interrupted attempt. A manual retry respects leases and the eight-second cook undo window. Signing out leaves the queue in that account's database.
 - The server checks a cook against live dish snapshots, quantities and compatible units. The server recomputes the balance and reserves the request and event IDs. Restoring history never deducts inventory. Deleting history never reverses stock. A lost response cannot create another deduction.
 - A definitive database conflict pauses the FIFO queue and stores a cloud snapshot with the rejected local proposal. **Settings** shows the competing values. **Keep My Edit** is available for an existing updated record with unchanged references. It submits a new operation against the reviewed version. A newer competing edit triggers review again.

@@ -39,11 +39,12 @@ function diagnose(rpc: Parameters<Rpc>[0], stage: 'session' | 'refresh' | 'rpc' 
 }
 
 export function transport(client: SupabaseClient, account: Account, signal: AbortSignal): Rpc {
-  async function token(name: Parameters<Rpc>[0], previous?: string) {
+  async function token(name: Parameters<Rpc>[0], request: AbortSignal, previous?: string) {
     // getSession waits for SDK initialization and refreshes expiring tokens.
     // If another tab already renewed this session, reuse the newer token.
     const cached = await client.auth.getSession();
-    const renew = previous && !signal.aborted && cached.data.session?.user.id === account.ownerId
+    if (request.aborted) throw new Unavailable();
+    const renew = previous && cached.data.session?.user.id === account.ownerId
       && cached.data.session.access_token === previous;
     const stage = renew ? 'refresh' : 'session';
     const { data, error } = renew ? await client.auth.refreshSession() : cached;
@@ -61,14 +62,23 @@ export function transport(client: SupabaseClient, account: Account, signal: Abor
   }
 
   return async (name, args) => {
-    const access = await token(name);
-    // Pin the checked session for this request, even if another tab signs in.
+    if (signal.aborted) throw new SessionChanged();
     const controller = new AbortController();
     const abort = () => controller.abort();
     signal.addEventListener('abort', abort);
     const timeout = setTimeout(abort, 25_000);
-    try {
+    // Session lookup and refresh can stall before fetch sees an AbortSignal.
+    // End the wait even when the SDK cannot cancel the underlying work.
+    const interrupted = new Promise<never>((_, reject) => {
+      controller.signal.addEventListener('abort', () => {
+        reject(signal.aborted ? new SessionChanged() : new Unavailable());
+      }, { once: true });
+    });
+    async function request() {
+      const access = await token(name, controller.signal);
+      // Pin the checked session for this request, even if another tab signs in.
       const send = async (bearer: string) => {
+        if (controller.signal.aborted) throw new Unavailable();
         try {
           return await client.rpc(name, args)
             .setHeader('Authorization', 'Bearer ' + bearer).abortSignal(controller.signal);
@@ -83,7 +93,7 @@ export function transport(client: SupabaseClient, account: Account, signal: Abor
       const rejectedToken = (status: number, code?: string) =>
         status === 401 && (code === 'PGRST301' || code === 'PGRST303');
       if (!controller.signal.aborted && rejectedToken(response.status, response.error?.code)) {
-        response = await send(await token(name, access));
+        response = await send(await token(name, controller.signal, access));
       }
       if (signal.aborted) throw new SessionChanged();
       if (!response.error) return response.data;
@@ -98,6 +108,9 @@ export function transport(client: SupabaseClient, account: Account, signal: Abor
       }
       if (status >= 400 && status < 500 && status !== 408 && status !== 429) throw new InvalidResponse();
       throw new Unavailable();
+    }
+    try {
+      return await Promise.race([request(), interrupted]);
     } finally {
       clearTimeout(timeout);
       signal.removeEventListener('abort', abort);

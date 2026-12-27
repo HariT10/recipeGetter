@@ -1,12 +1,13 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
 
 import { Icon } from '@/components/Controls';
 import { type Rating, type RecommendationTarget, targetKey } from '@/domain/personalization';
 import type { useRatings } from '@/hooks/usePreferences';
 import { feedback } from '@/repositories/preferences';
 import { colors, radius, sizes } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 export function RatingButtons({ target, ratings, name }: {
   target: RecommendationTarget;
@@ -25,7 +26,7 @@ export function RatingButtons({ target, ratings, name }: {
       await feedback.set(db, target, choice === value ? null : choice);
       await ratings.retry();
     } catch {
-      Alert.alert('Couldn’t save feedback', 'Please try again.');
+      showAlert('Couldn’t save feedback', 'Please try again.');
     } finally {
       setBusy(false);
     }

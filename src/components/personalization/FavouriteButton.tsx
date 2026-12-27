@@ -1,11 +1,12 @@
 import { useSQLiteContext } from 'expo-sqlite';
 import { useState } from 'react';
-import { Alert, Pressable, StyleSheet } from 'react-native';
+import { Pressable, StyleSheet } from 'react-native';
 
 import { Icon } from '@/components/Controls';
 import type { useFavourites } from '@/hooks/usePreferences';
 import { favourites } from '@/repositories/preferences';
 import { colors, sizes } from '@/theme/tokens';
+import { showAlert } from '@/utils/dialogs';
 
 export function FavouriteButton({ recipe, hearts }: {
   recipe: { id: number; name: string };
@@ -23,7 +24,7 @@ export function FavouriteButton({ recipe, hearts }: {
       await favourites.set(db, recipe.id, !selected);
       await hearts.retry();
     } catch {
-      Alert.alert('Couldn’t update favourites', 'Please try again.');
+      showAlert('Couldn’t update favourites', 'Please try again.');
     } finally {
       setBusy(false);
     }

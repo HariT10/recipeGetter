@@ -61,8 +61,9 @@ export async function deductInTransaction(
       row.remaining, row.ingredientId, row.available, row.stockUnit,
     );
     if (result.changes !== 1) throw new CookingConflict('Stock changed. Review the latest amounts.');
-    // Keep exact decimal totals. Only user-entered fractions need conversion.
-    const used = /[\/¼½¾]/.test(row.used) ? quantityText(parseDecimal(row.used)!) : row.used.trim().replace(',', '.');
+    // Preserve exact aggregated totals. Edited amounts must match the
+    // numeric precision used to compute the reviewed balance.
+    const used = edits[row.key]?.amount === undefined ? row.used : quantityText(parseDecimal(row.used)!);
     const saved = await db.runAsync(
       `INSERT INTO cooking_deductions
          (event_id, ingredient_id, used_amount, used_unit, stock_unit, quantity_before, quantity_after,

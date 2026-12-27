@@ -386,3 +386,32 @@ if (process.env.RG_TEST_SOCKET) {
     expect((await inventory.get(b, 8))?.quantity).toBe(4);
   });
 }
+
+test('the amount uploaded for an edited deduction matches the precision used in the preview', async () => {
+  await inventory.saveByName(a, rice);
+  await recipes.create(a, recipe);
+  await sync(a);
+  await cookingHistory.record(a, dish, 10, {
+    preview: await previewCooking(a, dish),
+    deductions: { '8:ml': { amount: '0.99999999999999999' } },
+  });
+  expect(await a.getFirstAsync('SELECT used_amount, quantity_after FROM cooking_deductions'))
+    .toEqual({ used_amount: '1', quantity_after: 0 });
+  await sync(a);
+  await sync(b);
+  expect(await inventory.get(b, 8)).toMatchObject({ quantity: 0 });
+  expect(await status(a, account)).toMatchObject({ pending: 0, conflict: null });
+});
+
+test('an adjustment clamped at zero keeps the undo revision and queue intact', async () => {
+  await inventory.saveByName(a, rice);
+  await recipes.create(a, recipe);
+  await sync(a);
+  const now = Date.now();
+  const event = await cookingHistory.record(a, dish, now, { preview: await previewCooking(a, dish), deductions: {} });
+  const before = await status(a, account);
+  await inventory.adjust(a, 8, -1);
+  expect(await status(a, account)).toEqual(before);
+  expect(await cookingHistory.undo(a, event, now + 10)).toBe(true);
+  expect(await inventory.get(a, 8)).toMatchObject({ quantity: 1 });
+});

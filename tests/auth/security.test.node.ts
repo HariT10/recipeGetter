@@ -94,3 +94,15 @@ test('protected storage rotates large Unicode sessions atomically and removes al
   expect(await storage.getItem('session')).toBeNull();
   expect(items.size).toBe(0);
 });
+
+test('malformed protected session chunks fail closed and storage remains usable', async () => {
+  const items = new Map([['session', 'old.1'], ['session.old.0', '%E0%A4']]);
+  const storage = chunkedStorage({
+    getItem: async key => items.get(key) ?? null,
+    setItem: async (key, value) => { items.set(key, value); },
+    removeItem: async key => { items.delete(key); },
+  }, () => 'new');
+  expect(await storage.getItem('session')).toBeNull();
+  await storage.setItem('session', 'replacement');
+  expect(await storage.getItem('session')).toBe('replacement');
+});

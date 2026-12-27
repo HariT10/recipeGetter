@@ -31,7 +31,13 @@ export function chunkedStorage(store: SessionStorage, newId: () => string): Sess
       if (!keys.length) return null;
       const values = await Promise.all(keys.map((part) => store.getItem(part)));
       if (values.includes(null)) return null;
-      return decodeURIComponent(values.join(''));
+      // A truncated escape cannot be a valid session. Keep actual device
+      // read errors separate so temporary storage failures remain retryable.
+      try {
+        return decodeURIComponent(values.join(''));
+      } catch {
+        return null;
+      }
     }),
     setItem: (key, value) => serial(async () => {
       const previous = parts(key, await store.getItem(key));
