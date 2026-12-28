@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { act, fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
-import { Alert } from 'react-native';
+import { Alert, Dimensions, StyleSheet } from 'react-native';
 
 import { initializeDatabase } from '@/database/migrations';
 import { ingredients } from '@/repositories/ingredients';
@@ -231,4 +231,63 @@ test('failed staple changes keep the last saved state and the typed name', async
   expect(screen.getByDisplayValue('vinegar')).toBeTruthy();
   await press('Add Staple');
   expect(await staple('vinegar', true)).toBeTruthy();
+});
+
+test.each([
+  { name: 'standard screen', width: 390, height: 844, fontScale: 1 },
+  { name: 'narrow screen with enlarged text', width: 320, height: 568, fontScale: 1.5 },
+])('inventory rows wrap cleanly on $name and keep adjust and remove controls usable', async ({ width, height, fontScale }) => {
+  await inventory.saveByName(mockDb, { name: 'basmati rice', quantity: 2, unit: 'kg' });
+  const initial = Dimensions.get('window');
+  Dimensions.set({ window: { ...initial, width, height, fontScale } });
+  let view: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    view = await open();
+    const edit = await button('Edit basmati rice, 2 kg');
+    expect(StyleSheet.flatten(edit.parent?.props.style)).toMatchObject({ flexDirection: 'row', flexWrap: 'wrap' });
+    expect(StyleSheet.flatten(edit.props.style)).toMatchObject({
+      flexGrow: 1, flexShrink: 1, maxWidth: '100%', minWidth: Math.round(160 * Math.min(fontScale, 2)),
+    });
+    await press('Increase basmati rice');
+    expect(await button('Edit basmati rice, 2.1 kg')).toBeTruthy();
+    await press('Decrease basmati rice');
+    expect(await button('Edit basmati rice, 2 kg')).toBeTruthy();
+    await press('Remove basmati rice');
+    await respond('Remove');
+    expect(await screen.findByText('Ingredient removed.')).toBeTruthy();
+  } finally {
+    view?.unmount();
+    Dimensions.set({ window: initial });
+  }
+});
+
+test('kitchen feedback banners can be dismissed manually and success messages auto-dismiss', async () => {
+  await inventory.saveByName(mockDb, { name: 'olive oil', quantity: 1, unit: 'L' });
+  jest.spyOn(inventory, 'remove').mockRejectedValueOnce(new Error('busy'));
+  await open();
+  await press('Remove olive oil');
+  await respond('Remove');
+  expect(await screen.findByText(/Couldn’t remove/)).toBeTruthy();
+  await press('Dismiss message');
+  expect(screen.queryByText(/Couldn’t remove/)).toBeNull();
+
+  const realSetTimeout = globalThis.setTimeout;
+  const timers: (() => void)[] = [];
+  const spy = jest.spyOn(globalThis, 'setTimeout').mockImplementation(((fn: () => void, ms?: number, ...args: unknown[]) => {
+    if (ms === 4000) {
+      timers.push(fn);
+      return 0 as unknown as ReturnType<typeof setTimeout>;
+    }
+    return realSetTimeout(fn, ms, ...args);
+  }) as typeof setTimeout);
+  try {
+    await press('Remove olive oil');
+    await respond('Remove');
+    expect(await screen.findByText('Ingredient removed.')).toBeTruthy();
+    expect(timers).toHaveLength(1);
+    await act(async () => { timers[0](); });
+    expect(screen.queryByText('Ingredient removed.')).toBeNull();
+  } finally {
+    spy.mockRestore();
+  }
 });

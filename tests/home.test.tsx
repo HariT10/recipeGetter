@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, expect, jest, test } from '@jest/globals';
 import { fireEvent, screen, waitFor } from '@testing-library/react-native';
 import { renderRouter } from 'expo-router/testing-library';
-import { Platform } from 'react-native';
+import { Dimensions, Platform, StyleSheet } from 'react-native';
 
 import { initializeDatabase } from '@/database/migrations';
 import * as training from '@/domain/ml/training';
@@ -375,4 +375,35 @@ test('deleting a selected category never silently reduces a requested meal', asy
   expect(screen.queryByText('Meal ideas')).toBeNull();
   await press('Find Meals');
   expect(await button('Rice bowl, Base')).toBeTruthy();
+});
+
+test.each([
+  { name: 'standard screen', width: 390, height: 844, fontScale: 1 },
+  { name: 'narrow screen with enlarged text', width: 320, height: 568, fontScale: 1.5 },
+])('RecommendationCard wraps its action row on $name without losing interactions', async ({ width, height, fontScale }) => {
+  await save('Rice bowl', 1);
+  await inventory.saveByName(mockDb, { name: 'rice', quantity: 150, unit: 'g' });
+  const initial = Dimensions.get('window');
+  Dimensions.set({ window: { ...initial, width, height, fontScale } });
+  let view: Awaited<ReturnType<typeof open>> | undefined;
+  try {
+    view = await open();
+    await press('Find Recipes');
+    const cook = await button('I Cooked This');
+    const like = await button('Like Rice bowl');
+    expect(StyleSheet.flatten(cook.parent?.parent?.props.style)).toMatchObject({
+      flexDirection: 'row', flexWrap: 'wrap',
+    });
+    expect(StyleSheet.flatten(cook.parent?.props.style)).toMatchObject({
+      flexGrow: 1, flexShrink: 1, maxWidth: '100%', minWidth: Math.round(168 * Math.min(fontScale, 2)),
+    });
+    await fireEvent.press(like);
+    expect(await button('Remove like for Rice bowl')).toBeTruthy();
+    await fireEvent.press(cook);
+    expect(await screen.findByText('Update your kitchen inventory?')).toBeTruthy();
+    await press('Cancel');
+  } finally {
+    view?.unmount();
+    Dimensions.set({ window: initial });
+  }
 });

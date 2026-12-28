@@ -1,6 +1,6 @@
 import { useRouter } from 'expo-router';
 import { useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, StyleSheet, Text, useWindowDimensions, View } from 'react-native';
 
 import { Icon } from '@/components/Controls';
 import { page } from '@/components/Page';
@@ -39,6 +39,7 @@ export function RecommendationCard({ result, data, actions }: {
   actions: CardActions;
 }) {
   const router = useRouter();
+  const { fontScale } = useWindowDimensions();
   const [expanded, setExpanded] = useState(false);
   const { checks, status, dishes } = result;
   const { ratings, ...context } = actions;
@@ -106,8 +107,10 @@ export function RecommendationCard({ result, data, actions }: {
           </Pressable>
         )}
       </View>
-      <View style={page.row}>
-        <View style={page.grow}><CookButton input={input} name={name} /></View>
+      <View style={[page.row, styles.actions]}>
+        <View style={[styles.cook, { minWidth: Math.round(168 * Math.min(fontScale, 2)) }]}>
+          <CookButton input={input} name={name} />
+        </View>
         <RatingButtons target={input} ratings={ratings} name={name} />
       </View>
     </View>
@@ -122,6 +125,8 @@ const styles = StyleSheet.create({
   divider: { ...page.divider, paddingTop: spacing.small },
   pressed: { opacity: 0.65 },
   short: { color: colors.danger },
+  actions: { flexWrap: 'wrap' },
+  cook: { flexGrow: 1, flexShrink: 1, maxWidth: '100%' },
   more: { minHeight: sizes.touch, marginVertical: -spacing.tiny },
   summary: { ...typography.note, fontWeight: '600', color: colors.primary, flexShrink: 1 },
 });

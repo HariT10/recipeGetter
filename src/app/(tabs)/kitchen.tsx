@@ -1,8 +1,8 @@
 import { useFocusEffect, useLocalSearchParams, useRouter } from 'expo-router';
 import { useSQLiteContext } from 'expo-sqlite';
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
-  FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, View,
+  FlatList, Keyboard, KeyboardAvoidingView, Platform, Pressable, StyleSheet, Text, useWindowDimensions, View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 
@@ -17,6 +17,7 @@ import { showAlert } from '@/utils/dialogs';
 export default function KitchenScreen() {
   const router = useRouter();
   const db = useSQLiteContext();
+  const { fontScale } = useWindowDimensions();
   const { data, failed, retry } = useInventoryData();
   const { saved } = useLocalSearchParams<{ saved?: string }>();
   const [query, setQuery] = useState('');
@@ -33,6 +34,12 @@ export default function KitchenScreen() {
       router.setParams({ saved: undefined });
     }
   }, [router, saved]));
+
+  useEffect(() => {
+    if (!success) return;
+    const timer = setTimeout(() => setSuccess(undefined), 4000);
+    return () => clearTimeout(timer);
+  }, [success]);
 
   function clearFeedback() {
     setError(undefined);
@@ -117,7 +124,9 @@ export default function KitchenScreen() {
                 <Pressable
                   accessibilityRole="button" accessibilityLabel={`Edit ${item.name}, ${describeStock(item)}`}
                   disabled={busy} accessibilityState={{ disabled: busy }}
-                  style={({ pressed }) => [page.grow, page.row, styles.edit, pressed && styles.pressed]}
+                  style={({ pressed }) => [
+                    page.row, styles.edit, { minWidth: Math.round(160 * Math.min(fontScale, 2)) }, pressed && styles.pressed,
+                  ]}
                   onPress={() => openForm(item)}
                 >
                   <Text style={styles.ingredient}>{item.name}</Text>
@@ -125,16 +134,18 @@ export default function KitchenScreen() {
                     {item.quantity === 0 ? `Out of stock · ${describeStock(item)}` : describeStock(item)}
                   </Text>
                 </Pressable>
-                {item.quantity !== null && (
-                  <View style={styles.adjust}>
-                    <Action variant="text" iconOnly label={`Decrease ${item.name}`} disabled={busy || !item.quantity}
-                      icon="minus-circle-outline" onPress={() => adjust(item, -1)} />
-                    <Action variant="text" iconOnly label={`Increase ${item.name}`} disabled={busy}
-                      icon="plus-circle-outline" onPress={() => adjust(item, 1)} />
-                  </View>
-                )}
-                <Action variant="delete" iconOnly label={`Remove ${item.name}`} disabled={busy}
-                  icon="trash-can-outline" onPress={() => confirmRemoval(item)} />
+                <View style={styles.controls}>
+                  {item.quantity !== null && (
+                    <View style={styles.adjust}>
+                      <Action variant="text" iconOnly label={`Decrease ${item.name}`} disabled={busy || !item.quantity}
+                        icon="minus-circle-outline" onPress={() => adjust(item, -1)} />
+                      <Action variant="text" iconOnly label={`Increase ${item.name}`} disabled={busy}
+                        icon="plus-circle-outline" onPress={() => adjust(item, 1)} />
+                    </View>
+                  )}
+                  <Action variant="delete" iconOnly label={`Remove ${item.name}`} disabled={busy}
+                    icon="trash-can-outline" onPress={() => confirmRemoval(item)} />
+                </View>
               </View>
             )}
             ListEmptyComponent={
@@ -157,8 +168,15 @@ export default function KitchenScreen() {
           />
         )}
         <View style={page.footer}>
-          <ErrorText message={error} />
-          <SuccessText message={success} />
+          {(error || success) && (
+            <View style={page.row}>
+              <View style={page.grow}>
+                <ErrorText message={error} />
+                <SuccessText message={success} />
+              </View>
+              <Action label="Dismiss message" iconOnly variant="text" icon="close" onPress={clearFeedback} />
+            </View>
+          )}
           <Action label="Add Ingredient" disabled={busy} icon="plus"
             onPress={() => openForm()} />
         </View>
@@ -171,9 +189,10 @@ const styles = StyleSheet.create({
   header: { paddingHorizontal: spacing.page, paddingVertical: spacing.small, gap: spacing.small },
   wrap: { flexWrap: 'wrap' },
   list: { flexGrow: 1, paddingBottom: spacing.small, paddingHorizontal: spacing.page, gap: spacing.compact },
-  stock: { paddingVertical: 0, paddingRight: spacing.tiny, gap: 0 },
-  edit: { paddingVertical: spacing.small, minHeight: sizes.touch, flexWrap: 'wrap' },
+  stock: { paddingVertical: 0, paddingRight: spacing.tiny, gap: 0, flexWrap: 'wrap' },
+  edit: { paddingVertical: spacing.small, minHeight: sizes.touch, flexWrap: 'wrap', flexGrow: 1, flexShrink: 1, maxWidth: '100%' },
   right: { textAlign: 'right', flexShrink: 1, marginLeft: 'auto' },
+  controls: { flexDirection: 'row', alignItems: 'center', marginLeft: 'auto' },
   adjust: { flexDirection: 'row' },
   pressed: { opacity: 0.65 },
   ingredient: { ...typography.card, color: colors.ink, textTransform: 'capitalize', flexShrink: 1 },
